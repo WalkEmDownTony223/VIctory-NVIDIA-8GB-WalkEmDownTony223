@@ -45,21 +45,23 @@ Applied locally on 2026-11-27 and still being judged ([findings](docs/nvidia-fin
 | [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `3d52ac8` | readmet3xt-lab and its contributors | stand-in for reflections; clearing unused bytes of placed views (part of their memory leak fix); skipping the heat-haze pass (off) |
 | The same, after Belobug | Ahyildiz | violet leftovers dropped from the light estimate |
 
-Written for this fork, in testing: showing the textures of the skin and clothing assembly at
-once, and a gray stand-in for textures not loaded yet (off).
+Written for this fork, in testing: a gray stand-in for textures not loaded yet (off).
 
 Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-NVIDIA);
 `VICTORY_LEVELS_ON_DEMAND` for cards under 11 GB (foxhound's launcher; it did not help here).
 
 ## Tried and taken out
 
-Removed together with other changes when uniforms came out dark red. Neither is known to be at
-fault.
+The two shader fixes below were removed together with other changes when uniforms came out dark
+red. Neither is known to be at fault.
 
 | Source | By | What |
 |---|---|---|
 | [trustno1-coder/VIctory-NVIDIA PR 222](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/222) | mutlusinan, with work ported from uiliannn/VItoriaBr | level-of-detail, wave mask and interpolation shader fixes |
 | [trustno1-coder/VIctory-NVIDIA PR 35](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/35) | wike1701 | shared-memory initialisation shader fix |
+
+Written for this fork and removed: showing the textures of the skin and clothing assembly at
+once. It garbled walls ([findings](docs/nvidia-findings.md#a-fix-that-made-things-worse)).
 
 ## Settings and findings taken from others
 

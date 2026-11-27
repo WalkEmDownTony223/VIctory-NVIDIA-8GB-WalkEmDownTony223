@@ -43,10 +43,11 @@ Causes found so far:
   of textures wait. Past a floor of up to 2 GB of textures, no new one is queued once 96% of
   the budget is in use. Late in two runs about 1.6 GB of the blocks that textures are packed
   into held no texture, with the card past that line.
-- **Skin and clothing were assembled before their textures were visible.** The log's
-  `sampled_wrong_so_far` was 61-67 without a local fix that shows those textures at once, 0-1
-  with it, and 13 in a run with the fix switched off again, where a black face and a black guard
-  uniform came back. The fix is on again; that has not been re-tested.
+- **Skin and clothing are assembled before some of their textures are visible.** The log's
+  `sampled_wrong_so_far` counts this: 61-67 in earlier runs, 13 in the current good setup,
+  where a black face and a black guard uniform were seen. **Still open.** A local change that
+  showed those textures at once brought the count to 0-3 but corrupted the picture and has been
+  removed (see below). Do not repeat it that way.
 - **A texture refused once stayed black for the whole run.** It is now tried again. No texture
   was refused in the runs measured since, so the effect has not been shown.
 
@@ -66,25 +67,33 @@ Settings, from runs that went wrong:
 - A gray stand-in for textures not loaded yet is off: it did not cause the fault below, and
   its own effect was not judged.
 
-## Dark red, shiny uniforms
+## A fix that made things worse
 
-Orange prison uniforms came out dark red with white shiny patches in two runs. They were orange
-again after five changes were taken out or switched off together: two shader fixes
-([credits](../CREDITS.md#tried-and-taken-out)), the skin fix, shortening of raw buffer views and
-a check on moved textures. Which of them did it is not known. The gray stand-in was not the
-cause. The skin fix has since been switched on again, for black faces, and not yet re-tested.
+To stop black faces, the textures read while the game assembles skin, clothing and decorations
+were shown at once, instead of after the work already sent to the card had finished. The count
+of missed textures fell, but the assembly could then read a texture whose upload had not run,
+and it keeps what it made:
+
+- In the run with that change added to the good setup, walls in the cell and corridor came out
+  as garbage (purple noise, pieces of other textures, misplaced decorations), with a black face.
+- It was also on in the two runs where uniforms came out dark red and shiny. Taking it out,
+  together with four other changes, brought the orange back. It is the likely cause, but not a
+  proven one: in the run with it as the only addition the uniforms stayed orange.
+
+It has been removed from the local build.
 
 ## Later runs with the texture changes
 
-Same machine, 1920x1080, Series S profile. Each row is one run of 3-4 minutes; these use code
-that is **not in this repository yet**.
+Same machine, 1920x1080, Series S profile. Each row is one run of 3-6 minutes; these use code
+that is **not in this repository yet**. The fourth row is the current good setup.
 
 | Setup | Average fps | Average frame | What was seen |
 |---|---|---|---|
 | Textures at most 512 px, 512 MB of buffer copies, 4 MB texture blocks, gray stand-in | 8.1 | 124 ms | black surfaces largely gone; red shiny uniforms; blurry loading screen |
 | Buffer copies back to 1 GB, no texture limit, no gray | 14.2 | 70 ms | textures fine; uniforms still red; long stalls |
-| Five changes removed (above), heat-haze pass running again | 13.1 | 76 ms | uniforms orange; stalls remain |
+| Two shader fixes removed; show-at-once change, raw view clamp and moved-texture check off; haze pass running again | 13.1 | 76 ms | uniforms orange; stalls remain |
 | The same, small textures no longer let onto a full card | **21.4** | 47 ms | stalls gone; some black faces and a black guard back |
+| The same, plus showing the assembly's textures at once | 16.0 | 63 ms | garbled walls, black face; removed |
 
 ## Warping shape in the corridor
 
