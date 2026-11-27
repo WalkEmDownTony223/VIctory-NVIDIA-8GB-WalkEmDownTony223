@@ -1,4 +1,4 @@
-# VIctory NVIDIA 8GB
+# VIctory NVIDIA 8GB: WalkEmDownTony223's build
 
 **An experimental fork of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer,
 tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title natively on Windows.
@@ -96,8 +96,8 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 Windows 11, Rust (the version in `rust-toolchain.toml`) with the MSVC tools.
 
 ```powershell
-git clone https://github.com/WalkEmDownTony223/VIctory-NVIDIA-8GB
-cd VIctory-NVIDIA-8GB
+git clone https://github.com/WalkEmDownTony223/VIctory-NVIDIA-8GB-WalkEmDownTony223
+cd VIctory-NVIDIA-8GB-WalkEmDownTony223
 Copy-Item victory.example.toml victory.toml   # then set game_dir to your own copy
 $env:RUSTFLAGS = '-C target-cpu=native'
 $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
