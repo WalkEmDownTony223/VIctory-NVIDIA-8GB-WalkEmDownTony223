@@ -1,3 +1,73 @@
+# VIctory on an 8 GB NVIDIA card
+
+A fork of [VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD), a branch of
+the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer, tuned toward 8 GB
+NVIDIA cards. **Experimental:** it runs the opening prison section at about 16 to 17 frames a
+second at 1080p, with visible rendering faults.
+
+The changed code is on the [`nvidia-fork`](https://github.com/tmart06/VIctory-Belobug-NVIDIA/tree/nvidia-fork)
+branch. It is proposed upstream as [draft pull request 611](https://github.com/Belobug/VIctory-Belobug-AMD/pull/611).
+
+**This repository contains no game files, code or assets.** You need your own copy of the
+game. It is not affiliated with or endorsed by the game's developer or publisher.
+
+## Test machine
+
+| Part | Used |
+|---|---|
+| Graphics card | NVIDIA GeForce RTX 4060 Ti, 8 GB |
+| Graphics driver | 621.40 |
+| Processor | AMD Ryzen 5 7600X |
+| Memory | 32 GB RAM |
+| System | Windows 11, Resizable BAR on in the later runs |
+
+## Results (2026-11-27)
+
+| Setup | Output | Average fps | Average frame |
+|---|---|---|---|
+| Start: unchanged code, pipelines warmed | 1920x1080 | 3.5 | 285 ms |
+| View copy lock fix (diagnostics build) | 1920x1080 | 4.3 | 233 ms |
+| ...and the title's own upscaler (diagnostics build) | 1920x1080 | 4.8 | 208 ms |
+| 8 GB memory code and settings, native CPU build | 1920x1080 | **17.4** | 58 ms |
+| ...and 16-bit buffer fixes | 1920x1080 | 16.6 | 60 ms |
+| Same at a smaller output | 1280x720 | **19.9** | 50 ms |
+| Smaller output with renderer ports 6 and 7 | 1280x720 | 18.5 | 54 ms |
+| Skin fix, full link-time optimization, `CARD_STEPS=1` | 1920x1080 | 16.0 | 62 ms |
+| Profile-guided build | 1920x1080 | not measured yet | |
+
+How to read them: Series S profile, which renders below the output size and upscales.
+Averages come from the log's 5-second frame lines in the world (over 1,000 draws, no
+pipelines still being made), leaving out loading hitches over twice the median. Each row is
+one short run over a similar but not identical path, and several things often changed
+between rows, so small differences mean little. The last `CARD_STEPS=1` row made each frame
+wait about 22 ms for the card; the setting is 2 again.
+
+## What changed
+
+- **Faster:** view copies no longer wait on one global lock; 8 GB memory work and settings
+  from another fork; native-CPU and link-time optimized builds.
+- **Mouths move:** 16-bit buffer accesses keep their bits.
+- **Speckled skin on arms gone:** a character's skin textures are uploaded before the game
+  combines them, together with changed settings.
+
+## Known problems
+
+- Broken, stretched or black shapes are still drawn at times.
+- Lighting is sometimes blocky.
+- Some 64-lane compute programs are refused by the NVIDIA driver.
+
+## More
+
+- [NVIDIA.md](NVIDIA.md): each change, the settings used and the build command.
+- [CREDITS.md](CREDITS.md): whose work this is. Most of the fixes are other people's.
+
+---
+
+*Below is the README of the project this was forked from. It describes its AMD target and
+its own measurements.*
+
+---
+
 # VIctory on an RX 7900 XTX
 
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
