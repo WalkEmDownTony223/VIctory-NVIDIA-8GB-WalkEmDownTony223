@@ -1,6 +1,6 @@
 # NVIDIA fork notes
 
-A fork of [VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD) (from
+A fork of VIctory-Belobug-AMD (from
 commit `4eb6cfd`), tuned toward 8 GB NVIDIA cards. Experimental: it still has visible
 rendering faults. See [CREDITS.md](CREDITS.md) for whose work this is.
 

@@ -1,15 +1,23 @@
-# VIctory on an 8 GB NVIDIA card
+# VIctory NVIDIA 8GB
 
-An experimental fork of [VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD),
-a branch of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer that runs an
-Xbox Series title natively on Windows, tuned toward 8 GB NVIDIA graphics cards.
+**An experimental fork of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer,
+tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title natively on Windows.
 
-**Where it stands (2026-11-27):** the opening prison section runs at **about 20 frames
-a second at 1080p** in the best run so far (19.8), up from 3.5. Shapes still break and flicker.
-It is not smooth, and 30 fps is not reached. See the [findings](docs/nvidia-findings.md).
+| At a glance (2026-11-27) | |
+|---|---|
+| Speed | **About 20 fps at 1080p** in the opening prison section, up from 3.5 |
+| Playable? | Not yet: black or missing textures and flickering shapes |
+| Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
+| 30 fps | Not reached |
+
+**Jump to:** [Results](#results) · [Known problems](#known-problems) · [Build and run](#build-and-run) ·
+[Findings](docs/nvidia-findings.md) · [Credits](CREDITS.md)
 
 **This repository contains no game files, code or assets.** You need your own copy of the
 game. It is not affiliated with or endorsed by the game's developer or publisher.
+
+Forked from VIctory-Belobug-AMD by Belobug, which was no longer online on 2026-11-27. Its
+README is kept at [docs/README-Belobug-AMD.md](docs/README-Belobug-AMD.md).
 
 ## Test machine
 
@@ -37,7 +45,8 @@ Series S profile, which renders below the output size and upscales.
 | Skin fix, full link-time optimization, `CARD_STEPS=1` | 16.0 | 62 ms |
 | Profile-guided build, small card buffers from 1 MB | 15.0 | 67 ms |
 | Profile-guided build (no clear gain, more stalls) | 19.1 | 52 ms |
-| **Current best:** full link-time optimization, current settings | **19.8** | 51 ms |
+| **Best with this repository's code:** full link-time optimization, current settings | **19.8** | 51 ms |
+| In testing, not yet in this repository: best of four runs (the others 19.3-19.8) | 21.7 | 46 ms |
 
 ### 1280x720 output
 
@@ -70,24 +79,25 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 ## Known problems
 
-- Broken, stretched or black shapes are drawn and flicker at times. Turning off the shortcuts
-  that let the processor and card work ahead hid this, at less than half the speed.
-- Characters' skin is sometimes drawn black, and clothes sometimes look wet. This varies from
-  launch to launch.
-- Characters in front of windows are drawn with smeared or speckled patches.
-- Lighting is sometimes blocky.
-- Some 64-lane compute programs are refused by the NVIDIA driver.
-- `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower.
+| Problem | Notes |
+|---|---|
+| Black or missing textures: faces, doors, tables, posters | The 8 GB card runs out of room; a fix is being tested ([details](docs/nvidia-findings.md#black-and-missing-textures)) |
+| Broken or stretched shapes that flicker | Hidden only by turning shortcuts off, at less than half the speed |
+| Wet or pink looking surfaces, dark blotches on clothes | Likely missing reflections; being tested |
+| Smeared or speckled characters in front of windows | A fix is being tested |
+| Blocky lighting | Cause not known |
+| Some 64-lane compute programs are refused by the NVIDIA driver | Open |
 
-Details: [findings](docs/nvidia-findings.md).
+`VICTORY_VIEW_BYTES=1` drew black faces here and was much slower. Details of every run:
+[findings](docs/nvidia-findings.md).
 
 ## Build and run
 
 Windows 11, Rust (the version in `rust-toolchain.toml`) with the MSVC tools.
 
 ```powershell
-git clone https://github.com/WalkEmDownTony223/VIctory-Belobug-NVIDIA
-cd VIctory-Belobug-NVIDIA
+git clone https://github.com/WalkEmDownTony223/VIctory-NVIDIA-8GB
+cd VIctory-NVIDIA-8GB
 Copy-Item victory.example.toml victory.toml   # then set game_dir to your own copy
 $env:RUSTFLAGS = '-C target-cpu=native'
 $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
