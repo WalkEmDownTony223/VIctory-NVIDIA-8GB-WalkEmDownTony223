@@ -34,7 +34,7 @@ Series S profile, which renders below the output size and upscales.
 | 8 GB memory code and settings, native CPU build | **17.4** | 58 ms |
 | ...and 16-bit buffer fixes (mouths move) | 16.6 | 60 ms |
 | Skin fix, full link-time optimization, `CARD_STEPS=1` | 16.0 | 62 ms |
-| Profile-guided build, small card buffers from 1 MB | 14.5 | 69 ms |
+| Profile-guided build, small card buffers from 1 MB | 15.0 | 67 ms |
 
 ### 1280x720 output
 
@@ -66,7 +66,9 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 ## Known problems
 
-- Broken, stretched or black shapes are drawn at times. The cause is not known.
+- Broken, stretched or black shapes are drawn at times. The cause is not known. They seemed less
+  bad, but still there, in the last run with card buffers from 1 MB.
+- Characters' skin is sometimes drawn black.
 - Lighting is sometimes blocky.
 - Some 64-lane compute programs are refused by the NVIDIA driver.
 - `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower.
@@ -76,7 +78,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 Windows 11, Rust (the version in `rust-toolchain.toml`) with the MSVC tools.
 
 ```powershell
-git clone https://github.com/tmart06/VIctory-Belobug-NVIDIA
+git clone https://github.com/WalkEmDownTony223/VIctory-Belobug-NVIDIA
 cd VIctory-Belobug-NVIDIA
 Copy-Item victory.example.toml victory.toml   # then set game_dir to your own copy
 $env:RUSTFLAGS = '-C target-cpu=native'

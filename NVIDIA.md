@@ -25,7 +25,7 @@ Environment variables, not defaults in the code. Series S profile.
 ```text
 VICTORY_VIEW_BYTES=0
 VICTORY_CARD_BUFFERS_MB=1024
-VICTORY_CARD_BUFFERS_MIN_KB=64        (1024 was tried: slower, same broken shapes)
+VICTORY_CARD_BUFFERS_MIN_KB=64        (1024: slower; shapes maybe less bad)
 VICTORY_FETCH_CHECK=1
 VICTORY_POOL_BLOCK_MB=16
 VICTORY_POOL_NO_GROW=1
