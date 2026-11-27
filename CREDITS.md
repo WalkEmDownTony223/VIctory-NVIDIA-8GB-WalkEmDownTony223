@@ -21,6 +21,22 @@ the [original project's README](docs/README-Belobug-AMD.md#credits). Licence: GP
 | [VIctory-7900XTX PR 431](https://github.com/avatarmanz/VIctory-7900XTX/pull/431) | LeonardoS11, crediting ScarlettPort | instruction decoding and format size |
 | [victory-fork PR 1264](https://github.com/fxceless/victory-fork/pull/1264) | UwUCammie | skin bake textures uploaded before the bake |
 
+## In testing, not yet in this repository's code
+
+Applied locally on 2026-11-27 and still being judged ([findings](docs/nvidia-findings.md)).
+
+| Source | By | What |
+|---|---|---|
+| [victory-fork PR 907](https://github.com/fxceless/victory-fork/pull/907) | SpaghettiMaster545 | pixel programs the console depth-tests first declare early depth |
+| BC7 rotation fix, by way of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) | fxceless | BC7 rotation only in modes 4 and 5 |
+| Helper thread priority, by the same way | Indy2l | the submitting thread's helpers run at its priority |
+| [victory-fork PR 1324](https://github.com/fxceless/victory-fork/pull/1324), by the same way, adapted by hand | wike1701 | descriptor slots given back only to their own heap |
+| [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `3d52ac8` | readmet3xt-lab and its contributors | stand-in for reflections; skipping the heat-haze pass; clearing unused bytes of placed views (part of their memory leak fix) |
+| The same, after Belobug | Ahyildiz | violet leftovers dropped from the light estimate |
+
+Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-NVIDIA);
+`VICTORY_LEVELS_ON_DEMAND` for cards under 11 GB (foxhound's launcher; it did not help here).
+
 ## Settings and findings taken from others
 
 - robtacconelli: the 8 GB settings profile (`scripts/play-8gb.ps1` of VIctory-IOptimized).

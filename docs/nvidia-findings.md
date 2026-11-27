@@ -8,6 +8,44 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Latest tests (later on 2026-11-27)
+
+These runs used further fixes that are **being tested locally and are not in this repository's
+code yet** (sources in [CREDITS.md](../CREDITS.md#in-testing-not-yet-in-this-repositorys-code)).
+All at 1920x1080, Series S profile, with `VICTORY_AMBIENT_AIR=1.4`.
+
+| Setup | Average fps | Average frame | What the player's screenshots showed |
+|---|---|---|---|
+| Early depth fix, three small fixes, `VICTORY_PLACED_ORDER=1` | **21.7** | 46 ms | black table and hands, dark blotches on clothes |
+| ...plus the reflection stand-in, heat-haze pass left out, view cleanup | 19.8 | 50 ms | dark blotches, one large smear in a corridor |
+| The same with the reflection stand-in and haze skip off | 19.6 | 51 ms | pink, wet-looking patches; near-black faces |
+| Both on, plus `VICTORY_LEVELS_ON_DEMAND=1` and `VICTORY_RESIDENCY=1` | 19.3 | 52 ms | **much worse**: black doors, posters, faces and guard |
+
+- With `VICTORY_PLACED_ORDER=1`, "submissions refused and waited" fell from about 0.34 a
+  frame to 0.00-0.05.
+- The reflection stand-in and the haze skip showed no consistent speed cost: runs differ by
+  about 10% on their own.
+- The pink "wet" look is likely the sky reflected onto indoor surfaces where traced rays find
+  nothing, which the stand-in replaces. One run each way, so not proven. The earlier suspects
+  below may not be the cause.
+- The windows into rooms looked clean in the screenshots after the early depth fix; this has
+  not been confirmed against the same views.
+
+## Black and missing textures
+
+The card runs out of room on 8 GB. What the logs and the code show:
+
+- The card sits at its budget (about 6.8-7.1 GB of 8) and thousands of textures wait. Past a
+  floor of up to 2 GB of textures, no new one is queued once 96% of the budget is in use.
+- Late in two runs about **1.6 GB** of the blocks that textures are packed into held no
+  texture, with the card past that line.
+- The build shrinks streamed textures as the card fills (largest side 1024, then 512, then
+  256 pixels; `VICTORY_TEXTURE_MAX` fixes it).
+- `VICTORY_LEVELS_ON_DEMAND=1` turns that shrinking off. In its one run, 34 GB of texture data
+  was uploaded (5.5 GB in the run before) and far more surfaces were black. **Leave it off.**
+- Next to try, not yet run: `VICTORY_TEXTURE_MAX=512`, `VICTORY_CARD_BUFFERS_MB=512`,
+  `VICTORY_POOL_BLOCK_MB=4`.
+
 ## Runs
 
 "Defaults" are the settings in [NVIDIA.md](../NVIDIA.md#settings-used) with a full
@@ -51,8 +89,9 @@ link-time optimized, native-CPU build.
 - Characters in front of window panes are drawn with smeared, speckled or see-through patches.
 - [victory-fork PR 907](https://github.com/fxceless/victory-fork/pull/907) describes such a fault
   (the console tests depth before certain pixel programs run, and the translation did not) and
-  fixes it. It is **not applied here yet**. Its comments include one report of a hard system
-  crash on Windows 10 with another card and driver.
+  fixes it. It is being tested locally (see Latest tests) and is not in this repository's code
+  yet. Its comments include one report of a hard system crash on Windows 10 with another card
+  and driver; none happened here.
 
 ## Speed
 
