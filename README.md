@@ -4,8 +4,9 @@ An experimental fork of [VIctory-Belobug-AMD](https://github.com/Belobug/VIctory
 a branch of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer that runs an
 Xbox Series title natively on Windows, tuned toward 8 GB NVIDIA graphics cards.
 
-**Where it stands (2026-11-27):** the opening prison section runs at **about 15 to 17 frames a
-second at 1080p**, up from 3.5. It still draws broken shapes. It is not smooth.
+**Where it stands (2026-11-27):** the opening prison section runs at **about 20 frames
+a second at 1080p** in the best run so far (19.8), up from 3.5. Shapes still break and flicker.
+It is not smooth, and 30 fps is not reached. See the [findings](docs/nvidia-findings.md).
 
 **This repository contains no game files, code or assets.** You need your own copy of the
 game. It is not affiliated with or endorsed by the game's developer or publisher.
@@ -31,10 +32,12 @@ Series S profile, which renders below the output size and upscales.
 | Unchanged code, pipelines warmed | 3.5 | 285 ms |
 | View copy lock fix (diagnostics build) | 4.3 | 233 ms |
 | ...and the title's own upscaler (diagnostics build) | 4.8 | 208 ms |
-| 8 GB memory code and settings, native CPU build | **17.4** | 58 ms |
+| 8 GB memory code and settings, native CPU build | 17.4 | 58 ms |
 | ...and 16-bit buffer fixes (mouths move) | 16.6 | 60 ms |
 | Skin fix, full link-time optimization, `CARD_STEPS=1` | 16.0 | 62 ms |
 | Profile-guided build, small card buffers from 1 MB | 15.0 | 67 ms |
+| Profile-guided build (no clear gain, more stalls) | 19.1 | 52 ms |
+| **Current best:** full link-time optimization, current settings | **19.8** | 51 ms |
 
 ### 1280x720 output
 
@@ -49,9 +52,9 @@ Series S profile, which renders below the output size and upscales.
   pipelines still being made), without loading hitches over twice the median.
 - Each row is **one short run** over a similar but not identical path, and several things often
   changed between rows. Differences of a few frames a second may be noise.
-- The two latest 1080p rows were each held back by a setting that made the processor wait about
-  25 ms a frame for the graphics card: `CARD_STEPS=1`, then small card buffers from 1 MB
-  (`CARD_BUFFERS_MIN_KB=1024`). So the profile-guided build's own effect **is not shown yet**.
+- The `CARD_STEPS=1` row and the 1 MB row were each held back by a setting that made the
+  processor wait about 25 ms a frame for the graphics card.
+- All runs, with the picture faults seen in each: [findings](docs/nvidia-findings.md#runs).
 
 ## What changed
 
@@ -66,12 +69,15 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 ## Known problems
 
-- Broken, stretched or black shapes are drawn at times. The cause is not known. They seemed less
-  bad, but still there, in the last run with card buffers from 1 MB.
-- Characters' skin is sometimes drawn black.
+- Broken, stretched or black shapes are drawn and flicker at times. Turning off the shortcuts
+  that let the processor and card work ahead hid this, at less than half the speed.
+- Characters' skin is sometimes drawn black, and clothes sometimes look wet. This varies from
+  launch to launch.
 - Lighting is sometimes blocky.
 - Some 64-lane compute programs are refused by the NVIDIA driver.
 - `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower.
+
+Details: [findings](docs/nvidia-findings.md).
 
 ## Build and run
 
