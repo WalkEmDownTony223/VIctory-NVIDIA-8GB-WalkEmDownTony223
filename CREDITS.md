@@ -1,7 +1,7 @@
 # Credits for the NVIDIA fork
 
 This fork is mostly other people's work. The credits of the projects it builds on stay in
-the [README](README.md#credits). Licence: GPL-3.0-or-later, as VIctory ([LICENSE](LICENSE)).
+the [original project's README](docs/README-Belobug-AMD.md#credits). Licence: GPL-3.0-or-later, as VIctory ([LICENSE](LICENSE)).
 
 ## Base
 
