@@ -45,6 +45,7 @@ Series S profile, which renders below the output size and upscales.
 |---|---|---|
 | 8 GB memory code and 16-bit buffer fixes | **19.9** | 50 ms |
 | ...with renderer ports 6 and 7 (no gain) | 18.5 | 54 ms |
+| Current settings and build (processor-limited) | 19.8 | 51 ms |
 
 ### Reading the numbers
 
@@ -73,6 +74,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
   that let the processor and card work ahead hid this, at less than half the speed.
 - Characters' skin is sometimes drawn black, and clothes sometimes look wet. This varies from
   launch to launch.
+- Characters in front of windows are drawn with smeared or speckled patches.
 - Lighting is sometimes blocky.
 - Some 64-lane compute programs are refused by the NVIDIA driver.
 - `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower.

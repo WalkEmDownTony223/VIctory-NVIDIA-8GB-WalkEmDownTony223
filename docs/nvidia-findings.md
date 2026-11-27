@@ -16,6 +16,7 @@ link-time optimized, native-CPU build.
 | Setup | Average fps | Average frame | Broken shapes ("spazzing") | Other faults seen |
 |---|---|---|---|---|
 | Defaults | **19.8** | 51 ms | present | some black skin and surfaces |
+| Defaults at 1280x720 output | 19.8 | 51 ms | present | smeared, speckled edges on characters in front of windows |
 | Safe set (`play.ps1`'s) | 18.6 | 54 ms | weaker, still present | blotches on clothing |
 | Safe set, `VICTORY_RELAY=1` | 14.2 | 70 ms | present | wet-looking clothes |
 | `VICTORY_CARD_STEPS=0` | 15.3 | 66 ms | present | black patches on walls |
@@ -45,18 +46,27 @@ link-time optimized, native-CPU build.
 - Video memory was close to its budget (6.6 of 6.8 GB in the in-game overlay), so textures
   missing for lack of room may add to it.
 
+## Windows and other see-through surfaces
+
+- Characters in front of window panes are drawn with smeared, speckled or see-through patches.
+- [victory-fork PR 907](https://github.com/fxceless/victory-fork/pull/907) describes such a fault
+  (the console tests depth before certain pixel programs run, and the translation did not) and
+  fixes it. It is **not applied here yet**. Its comments include one report of a hard system
+  crash on Windows 10 with another card and driver.
+
 ## Speed
 
 Busy scenes (over 3,000 draws), medians per frame:
 
-| | 1920x1080 | 1280x720 (earlier settings) | 30 fps needs |
+| | 1920x1080 | 1280x720 | 30 fps needs |
 |---|---|---|---|
-| Whole frame | 49 ms | 47 ms | 33 ms |
-| Submitting thread at work | 46 ms | 40 ms | under 33 ms |
+| Whole frame | 49 ms | 46 ms | 33 ms |
+| Submitting thread at work | 46 ms | 44 ms | under 33 ms |
 | Card at work | about 43 ms | about 33 ms | under 33 ms |
 
-- At 1080p the processor and the card are both over a 30 fps frame. At 720p the processor
-  still is. Settings alone are not expected to reach 30 fps here.
+- At 1080p the processor and the card are both over a 30 fps frame. At 720p the card is about
+  at it and the processor is well over: the average did not rise (19.8 fps at both). Settings
+  alone are not expected to reach 30 fps here.
 - A profile-guided build showed no clear gain.
 - Keeping only buffers from 1 MB in card memory made each frame wait about 25 ms for the
   card.
