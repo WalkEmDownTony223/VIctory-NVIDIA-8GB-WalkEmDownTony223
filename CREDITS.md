@@ -27,18 +27,39 @@ The Belobug, robtacconelli and avatarmanz repositories named here were no longer
 ## In testing, not yet in this repository's code
 
 Applied locally on 2026-11-27 and still being judged ([findings](docs/nvidia-findings.md)).
+"Off" means the code is there but the current settings do not use it.
 
 | Source | By | What |
 |---|---|---|
 | [victory-fork PR 907](https://github.com/fxceless/victory-fork/pull/907) | SpaghettiMaster545 | pixel programs the console depth-tests first declare early depth |
 | BC7 rotation fix, by way of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) | fxceless | BC7 rotation only in modes 4 and 5 |
 | Helper thread priority, by the same way | Indy2l | the submitting thread's helpers run at its priority |
-| [victory-fork PR 1324](https://github.com/fxceless/victory-fork/pull/1324), by the same way, adapted by hand | wike1701 | descriptor slots given back only to their own heap |
-| [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `3d52ac8` | readmet3xt-lab and its contributors | stand-in for reflections; skipping the heat-haze pass; clearing unused bytes of placed views (part of their memory leak fix) |
+| [victory-fork PR 1324](https://github.com/fxceless/victory-fork/pull/1324), brought to that fork by wike1701, adapted by hand | CwWwWwW | descriptor slots given back only to their own heap |
+| [victory-fork PR 1487](https://github.com/fxceless/victory-fork/pull/1487) | CwWwWwW | an aliased texture is held while a copy uses it |
+| [victory-fork PR 1425](https://github.com/fxceless/victory-fork/pull/1425) | ByFxbian, adapted from TaynanGT/Vice-Tay, originally DoubleGhosty/cool_fox | texture retry times kept after a wait for card memory |
+| [VIctory PR 3198](https://github.com/Marvisak/VIctory/pull/3198), by way of fxceless/victory-fork and [CuteBooty/victory-8gb](https://github.com/CuteBooty/victory-8gb) | kotekompotek | a texture refused for lack of room is tried again |
+| [CuteBooty/victory-8gb](https://github.com/CuteBooty/victory-8gb) | CuteBooty | small textures let onto a full card (off: it stalled frames here) |
+| [victory-fork PR 1266](https://github.com/fxceless/victory-fork/pull/1266), as carried in CuteBooty's fork and foxhound | lichenlang89 | raw buffer views shortened to their buffer (off) |
+| [victory-fork PR 1421](https://github.com/fxceless/victory-fork/pull/1421) and part of [PR 1427](https://github.com/fxceless/victory-fork/pull/1427) | DoktorTK | less work when merging what shaders wrote |
+| [trustno1-coder/VIctory-NVIDIA PR 280](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/280) | Mikey970 | a moved texture is kept on screen only if its bytes match (off) |
+| [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `3d52ac8` | readmet3xt-lab and its contributors | stand-in for reflections; clearing unused bytes of placed views (part of their memory leak fix); skipping the heat-haze pass (off) |
 | The same, after Belobug | Ahyildiz | violet leftovers dropped from the light estimate |
+
+Written for this fork, in testing: showing the textures of the skin and clothing assembly at
+once, and a gray stand-in for textures not loaded yet (off).
 
 Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-NVIDIA);
 `VICTORY_LEVELS_ON_DEMAND` for cards under 11 GB (foxhound's launcher; it did not help here).
+
+## Tried and taken out
+
+Removed together with other changes when uniforms came out dark red. Neither is known to be at
+fault.
+
+| Source | By | What |
+|---|---|---|
+| [trustno1-coder/VIctory-NVIDIA PR 222](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/222) | mutlusinan, with work ported from uiliannn/VItoriaBr | level-of-detail, wave mask and interpolation shader fixes |
+| [trustno1-coder/VIctory-NVIDIA PR 35](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/35) | wike1701 | shared-memory initialisation shader fix |
 
 ## Settings and findings taken from others
 
@@ -55,6 +76,10 @@ Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-N
 
 - valouddsite/VIctory-Belobug-Nvidia
 - stellarr-studio/kelvaroq
+- aphamtech/nova-foxhound-nvidia
+- DexNom/VIctory
+- FQY55kai/ZJOU-VICTORY
+- uiliannn/VItoriaBr (except as part of the pull request under "Tried and taken out")
 
 ## Tools
 
