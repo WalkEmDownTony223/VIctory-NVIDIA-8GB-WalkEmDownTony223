@@ -1,3 +1,8 @@
+> **NVIDIA fork.** This branch tunes the project toward 8 GB NVIDIA cards: see
+> [NVIDIA.md](NVIDIA.md) for the changes, test hardware and frame rates, and
+> [CREDITS.md](CREDITS.md) for whose work it is. The text below is the README of the
+> project it was forked from and describes its AMD target.
+
 # VIctory on an RX 7900 XTX
 
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
