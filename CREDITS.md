@@ -53,7 +53,7 @@ Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-N
 ## Tried and taken out
 
 The two shader fixes below were removed together with other changes when uniforms came out dark
-red. Neither is known to be at fault.
+red. The fault came back without them, so neither is known to be at fault.
 
 | Source | By | What |
 |---|---|---|
@@ -61,7 +61,8 @@ red. Neither is known to be at fault.
 | [trustno1-coder/VIctory-NVIDIA PR 35](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/35) | wike1701 | shared-memory initialisation shader fix |
 
 Written for this fork and removed: showing the textures of the skin and clothing assembly at
-once. It garbled walls ([findings](docs/nvidia-findings.md#a-fix-that-made-things-worse)).
+once. It did not give a correct picture
+([findings](docs/nvidia-findings.md#dark-red-shiny-clothes-and-broken-walls)).
 
 ## Settings and findings taken from others
 

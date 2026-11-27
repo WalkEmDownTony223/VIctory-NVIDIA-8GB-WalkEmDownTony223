@@ -44,10 +44,10 @@ Causes found so far:
   the budget is in use. Late in two runs about 1.6 GB of the blocks that textures are packed
   into held no texture, with the card past that line.
 - **Skin and clothing are assembled before some of their textures are visible.** The log's
-  `sampled_wrong_so_far` counts this: 61-67 in earlier runs, 13 in the current good setup,
+  `sampled_wrong_so_far` counts this: 61-67 in earlier runs, 13 in one run of the fourth setup below,
   where a black face and a black guard uniform were seen. **Still open.** A local change that
-  showed those textures at once brought the count to 0-3 but corrupted the picture and has been
-  removed (see below). Do not repeat it that way.
+  showed those textures at once brought the count to 0-3 but did not give a correct picture and
+  has been removed (see below).
 - **A texture refused once stayed black for the whole run.** It is now tried again. No texture
   was refused in the runs measured since, so the effect has not been shown.
 
@@ -67,25 +67,25 @@ Settings, from runs that went wrong:
 - A gray stand-in for textures not loaded yet is off: it did not cause the fault below, and
   its own effect was not judged.
 
-## A fix that made things worse
+## Dark red, shiny clothes and broken walls
 
-To stop black faces, the textures read while the game assembles skin, clothing and decorations
-were shown at once, instead of after the work already sent to the card had finished. The count
-of missed textures fell, but the assembly could then read a texture whose upload had not run,
-and it keeps what it made:
+Orange uniforms come out dark red with white shiny patches, and in some runs the walls of the
+cell and corridor are mostly dark or garbled. **Cause unknown. Open.**
 
-- In the run with that change added to the good setup, walls in the cell and corridor came out
-  as garbage (purple noise, pieces of other textures, misplaced decorations), with a black face.
-- It was also on in the two runs where uniforms came out dark red and shiny. Taking it out,
-  together with four other changes, brought the orange back. It is the likely cause, but not a
-  proven one: in the run with it as the only addition the uniforms stayed orange.
-
-It has been removed from the local build.
+- It differs from launch to launch, with identical settings: one run was clean and the next,
+  on the same setup, showed both faults.
+- It showed in four of the six runs with a known picture since the later texture changes. It
+  was not clearly seen in the five runs before them (a pink, wet look once), though wet-looking
+  clothes were reported earlier too.
+- An earlier version of this page blamed a local change that showed the assembly's textures at
+  once. **That was wrong, or at least not the whole cause:** the faults came back without it.
+- Single runs cannot settle which change matters, and no counter in the logs separates the good
+  runs from the bad ones.
 
 ## Later runs with the texture changes
 
 Same machine, 1920x1080, Series S profile. Each row is one run of 3-6 minutes; these use code
-that is **not in this repository yet**. The fourth row is the current good setup.
+that is **not in this repository yet**. The fourth setup was clean once and broken once.
 
 | Setup | Average fps | Average frame | What was seen |
 |---|---|---|---|
@@ -93,7 +93,8 @@ that is **not in this repository yet**. The fourth row is the current good setup
 | Buffer copies back to 1 GB, no texture limit, no gray | 14.2 | 70 ms | textures fine; uniforms still red; long stalls |
 | Two shader fixes removed; show-at-once change, raw view clamp and moved-texture check off; haze pass running again | 13.1 | 76 ms | uniforms orange; stalls remain |
 | The same, small textures no longer let onto a full card | **21.4** | 47 ms | stalls gone; some black faces and a black guard back |
-| The same, plus showing the assembly's textures at once | 16.0 | 63 ms | garbled walls, black face; removed |
+| The same, plus showing the assembly's textures at once | 16.0 | 63 ms | garbled walls, black face; change removed |
+| The fourth setup again, rebuilt without that change | 18.9 | 53 ms | red shiny clothes and broken corridor walls |
 
 ## Warping shape in the corridor
 
