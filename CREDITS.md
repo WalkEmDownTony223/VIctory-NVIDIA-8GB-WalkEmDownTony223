@@ -66,6 +66,11 @@ commit or open pull request number there, and from other forks:
 | [Pull request 560](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/560) | kibagami-nc | a loop retry that no longer hides what widening needs |
 | Commits 50c15a14, 2f81d0c8 | readmet3xt-lab | shader writes into write-combined memory kept on the card (off) |
 | [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra) | ToLIManl and its contributors | the memory limits of its 4 GB profile (a setting, not in the usual ones) |
+| [Pull request 631](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/631), from Steenax6/VIctory-NVID 20315a5 | KhryptorGraphics, from Steenax6 | writes land before the game remaps their pages |
+| [Pull request 664](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/664), a port of VIctory PR 1324 | kibagami-nc | a shader cache entry another thread just published is taken |
+| [Pull request 745](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/745), after VIctory PR 3124 | GaussianGuaicai | sign extension of 16-bit shader results |
+| [Pull request 646](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/646), a port of VIctory PR 2449 by makmatvey | kibagami-nc | a null constant buffer view clears its slot |
+| [Pull request 388](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/388) | fromrivertothesea | two decal compute programs on 32-lane cards |
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

@@ -19,16 +19,18 @@ Test machine and frame rates: [README](README.md#results).
 | Profile written at exit in a recording build (`--cfg pgo_record`) | original | for profile-guided builds |
 | Water and other 64-lane programs on 32-lane cards, shader and texture fixes from other forks (2026-11-28) | ported | refused programs 6 to 3 |
 | Card memory line in the log, empty-slot report in recorded frames, replay fix (2026-11-28) | original | for finding faults |
+| Scripted keys in every build, timed screenshots (2026-11-28) | original | unattended test runs |
 
 ## Settings used
 
 Environment variables, not defaults in the code. Series S profile. These are the usual
-settings, used for the 19 fps run of 2026-11-28.
+settings, used for the 28.6 fps scripted walk of 2026-11-28.
 
 ```text
 VICTORY_AMBIENT=0.8
 VICTORY_AMBIENT_AIR=0.8
 VICTORY_AMBIENT_SPECULAR=1
+VICTORY_BLOCK_FILL=1
 VICTORY_CARD_AWAKE=1
 VICTORY_CARD_BUFFERS_MB=1024
 VICTORY_CARD_BUFFERS_MIN_KB=64
@@ -45,7 +47,7 @@ VICTORY_LEAVE_OUT=02384a60fda6f2d0
 VICTORY_MAP_THREADS=1
 VICTORY_PIPELINE_BOOK=1
 VICTORY_PLACED_ORDER=1
-VICTORY_POOL_BLOCK_MB=16
+VICTORY_POOL_BLOCK_MB=4
 VICTORY_POOL_FULLEST=1
 VICTORY_POOL_NO_GROW=1
 VICTORY_RAW_VIEW_CLAMP=0
@@ -62,15 +64,24 @@ VICTORY_TITLE_PRIORITIES=0
 VICTORY_UPLOAD_AHEAD=1
 VICTORY_UPSCALER=6
 VICTORY_VIEW_BYTES=0
+VICTORY_WC_NO_BACK=1
+VICTORY_WC_NO_BACK_MIN_KB=1024
 VICTORY_WIDE_BACK=1
 ```
 
 The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
 `_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.
 
-For the better picture at much lower speed, change or add:
-`VICTORY_CARD_BUFFERS_MB=256`, `VICTORY_CARD_BUFFERS_MIN_KB=4096`,
-`VICTORY_D3D12_BACKGROUND=0`.
+`VICTORY_WC_NO_BACK=1` keeps shader writes into large write-combined buffers on the card; by
+design the game can read older data there. The one run with `VICTORY_BLOCK_FILL=1` that froze
+had another game open; it has not frozen in the many runs since.
+
+### Test runs without a player
+
+For measuring and screenshots: `VICTORY_KEYS="8:Shift,40-43:Shift,105-106.5:W,..."` presses or
+holds keys (letters, digits, `Enter`, `Esc`, `Shift`, `Ctrl`, `Space`, arrows) at times in
+seconds from the start. In a diagnostics build, `VICTORY_CAPTURE=<folder>` with
+`VICTORY_CAPTURE_EVERY_S=3` saves screenshots (they show the game: keep them private).
 
 Build: `RUSTFLAGS=-C target-cpu=native`, `CARGO_PROFILE_RELEASE_LTO=fat`,
 `cargo build --locked --release -p victory`.

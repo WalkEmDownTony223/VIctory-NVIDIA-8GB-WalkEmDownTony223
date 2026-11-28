@@ -8,6 +8,43 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Empty space in texture blocks (2026-11-28)
+
+The new card memory line showed why textures were turned away: the blocks textures are packed
+into took about 4 GB, with **2.1-2.3 GB of that empty**, while no new texture was let in.
+
+Test runs without a player (scripted keys: skip the cutscene, walk to the cell door, follow the
+guard to the day room). Same view at the window for the first table, test (diagnostics) build:
+
+| Setup | fps | Texture data held | Picture |
+|---|---|---|---|
+| Before (16 MB blocks) | 21.9, 22.8 | 1.8 GB | dark red uniform, black walls |
+| 4 MB blocks | 22.6 | 1.8 GB | the same faults |
+| Block fill (`VICTORY_BLOCK_FILL=1`) | 23.2, 23.0 | 2.1 GB | uniform orange, walls drawn |
+| **Block fill and 4 MB blocks** | 21.9 | 2.1 GB | the best picture, card within its budget |
+
+Normal build, same window view:
+
+| Setup | fps |
+|---|---|
+| Block fill and 4 MB blocks | 24.3, 24.9 |
+| ...and fast writes (`VICTORY_WC_NO_BACK=1`, from 1 MB) | **27.9, 27.2** |
+| ...at 1280x720 output instead of fast writes | 25.9 |
+| Previous settings | 24.3, 23.1 |
+
+Scripted walk, normal build, 90-215 s: **28.6 fps** with block fill, 4 MB blocks and fast
+writes, against **23.2** with the previous settings. One run each; no errors. Screenshots of the
+walk with fast writes matched the runs without it.
+
+Still seen: an occasional stretched triangle. None of these runs froze, but each had to be ended
+by force at the end, as the window did not close within 30 seconds of being asked.
+
+Fixes ported the same night from open pull requests of
+[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) (see
+[CREDITS](../CREDITS.md#added-after-the-first-version)); their own effect was not measured.
+One earlier claim made while testing, that block fill alone was 16% faster, was wrong: the runs
+ended in different places.
+
 ## Black and dark red surfaces: a full card (2026-11-28)
 
 **The main cause found so far: the 8 GB card runs out of room, and textures that do not fit
