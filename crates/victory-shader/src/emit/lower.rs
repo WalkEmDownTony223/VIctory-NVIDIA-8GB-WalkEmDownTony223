@@ -1705,10 +1705,29 @@ impl<'a> Lower<'a> {
         let mut pairs: Option<u32> = None;
         let mut pair_waves = 0;
         // (and only around the LDS accesses whose order counts)
+        // With local waves too, but only where the LDS accesses cannot be ordered without it
+        // (`CS_CollectTriangles(_Meshlets)`): the programs that translate without it keep
+        // their barriers as they were.
+        let local_order = || {
+            let StageIo::Cs(cs) = x.native.io else { return false };
+            let ds = |i: &Inst| {
+                matches!(i.fields, Fields::Ds { .. })
+                    && !(i.name().starts_with("ds_swizzle") || i.name().contains("permute"))
+            };
+            cs.lds_bytes() > 0
+                && cs.threads.iter().product::<u32>() > 32
+                && all_lane_blocks(x.st).is_some_and(|all| {
+                    let spread = p.blocks.iter().enumerate().any(|(b, blk)| {
+                        !all.get(b).copied().unwrap_or(false) && blk.insts.iter().any(ds)
+                    });
+                    spread && lds_meetings(p, x.st, &all, &HashSet::new()).is_none()
+                })
+        };
         let lds_order = {
-            let all = if PAIR_MEETINGS.get() || loop_atomics_on() { lds_order(p, x.st) } else { LdsOrder::default() };
+            let ordered = PAIR_MEETINGS.get() || LOCAL_WAVES.get() && local_order();
+            let all = if ordered || loop_atomics_on() { lds_order(p, x.st) } else { LdsOrder::default() };
             let looped = if loop_atomics_on() { all.looped } else { HashSet::new() };
-            if PAIR_MEETINGS.get() {
+            if ordered {
                 LdsOrder { looped, unordered: all.unordered, unstable: all.unstable }
             } else {
                 LdsOrder { looped, ..LdsOrder::default() }
