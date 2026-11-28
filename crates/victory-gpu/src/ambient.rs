@@ -65,6 +65,9 @@ pub(crate) enum Role {
     /// Gives the reflection rays that found nothing the sky's light
     /// (`CS_RayMiss`, not `CS_RayMiss_Volumetrics` nor the screen probes').
     Miss,
+    /// Gathers the fog along each view ray at half size (`CS_Gather_Classified`,
+    /// one program a kind of tile): what [`thin_haze`] takes a share of.
+    Gather,
 }
 
 /// The program's part in this, by its name in the container.
@@ -78,6 +81,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Air)
     } else if is_miss(container) {
         Some(Role::Miss)
+    } else if has(b"CS_Gather_Classified") {
+        Some(Role::Gather)
     } else {
         None
     }
@@ -99,6 +104,65 @@ pub(crate) const DEPTH: (u8, u32) = (0, 464);
 pub(crate) const RADIANCE: (u8, u32) = (1, 16);
 /// Where the light the air scatters is.
 pub(crate) const AIR: (u8, u32) = (1, 32);
+/// Where a fog gathering program writes the light the fog adds along the view
+/// (R16G16B16A16_FLOAT, half the picture's size).
+pub(crate) const HAZE: (u8, u32) = (1, 128);
+
+/// The share of the light the fog adds along the view that is kept
+/// (`VICTORY_HAZE=<0 to 1>`; unset or 1: all of it, as the title has it).
+/// Without rays the probes hold the sky's light indoors too, and rooms with
+/// fog get a brown veil; [`air`] does not reach this part of it.
+fn haze() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| parse_haze(&std::env::var("VICTORY_HAZE").unwrap_or_default()))
+}
+
+fn parse_haze(set: &str) -> f32 {
+    set.trim().parse().ok().filter(|v: &f32| (0.0..=1.0).contains(v)).unwrap_or(1.0)
+}
+
+pub(crate) fn haze_on() -> bool {
+    haze() < 1.0
+}
+
+/// Takes [`haze`]'s share of the fog's light in `image`, in `list` with the
+/// view heap set and the image still writable; once a frame, after the
+/// gathering and before the title reads it. Replaces the list's compute root
+/// signature and pipeline; false if it recorded nothing.
+pub(crate) fn thin_haze(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, size: [u32; 2]) -> bool {
+    if !haze_on() {
+        return false;
+    }
+    let Some(pass) = pass() else {
+        return false;
+    };
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!(share = haze(), ?size, "the fog's light along the view is thinned (VICTORY_HAZE)"));
+    list.keep(&pass.cells);
+    list.keep(&pass.points);
+    list.keep(&pass.stats);
+    let mut words = [0u32; 15];
+    words[0] = haze().to_bits();
+    let l = &list.list;
+    // SAFETY: an open list with the heap of the view set; the title's gathering
+    // programs wrote the image through it and nothing has read it since;
+    // buffers the list keeps.
+    unsafe {
+        uav_barrier(l);
+        l.SetComputeRootSignature(&pass.root);
+        l.SetComputeRoot32BitConstants(0, 15, words.as_ptr().cast(), 0);
+        l.SetComputeRootDescriptorTable(1, image);
+        l.SetComputeRootDescriptorTable(2, image);
+        l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
+        l.SetComputeRootUnorderedAccessView(4, pass.points.GetGPUVirtualAddress());
+        l.SetComputeRootUnorderedAccessView(5, pass.stats.GetGPUVirtualAddress());
+        l.SetPipelineState(&pass.haze);
+        l.Dispatch(size[0].div_ceil(8), size[1].div_ceil(8), 1);
+        uav_barrier(l);
+    }
+    true
+}
+
 /// Where the miss program writes the reflected light (R11G11B10, half the
 /// picture's size) and where it reads the depth it is given (a 32-bit depth
 /// of the picture's size).
@@ -386,6 +450,20 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
 }
 #endif
 
+#ifdef HAZE
+RWTexture2D<float4> fog : register(u0);
+// The light the fog adds along each view ray: `level` of it is kept.
+[RootSignature(RS)]
+[numthreads(8, 8, 1)]
+void thin_haze(uint3 at : SV_DispatchThreadID) {
+    uint w, h;
+    fog.GetDimensions(w, h);
+    if (at.x >= w || at.y >= h) return;
+    float4 c = fog[at.xy];
+    fog[at.xy] = float4(c.rgb * level, c.a);
+}
+#endif
+
 #ifdef REFLECT
 RWTexture2D<float3> reflected : register(u0);
 // Each texel of the reflections' image (half the picture's size): the light
@@ -558,6 +636,7 @@ struct Pass {
     gather: ID3D12PipelineState,
     raise: ID3D12PipelineState,
     air: ID3D12PipelineState,
+    haze: ID3D12PipelineState,
     reflect: ID3D12PipelineState,
     cells: ID3D12Resource,
     points: ID3D12Resource,
@@ -591,6 +670,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     let gather = pipeline("GATHER", s!("gather"))?;
     let raise = pipeline("RAISE", s!("raise"))?;
     let air = pipeline("AIR", s!("clear_air"))?;
+    let haze = pipeline("HAZE", s!("thin_haze"))?;
     let reflect = pipeline("REFLECT", s!("reflect_light"))?;
     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
     Ok(Pass {
@@ -601,6 +681,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         gather,
         raise,
         air,
+        haze,
         reflect,
         cells: made(CELL_BYTES)?,
         points: made(POINT_BYTES)?,
@@ -766,10 +847,13 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     if role == Role::Air && (constant > 0.0 || air() == 0.0) {
         return false;
     }
-    static SAID: Mutex<u32> = Mutex::new(0);
+    // Counted per role: the first roles of a frame would use up one shared
+    // count before the later ones ran.
+    static SAID: Mutex<[u32; 5]> = Mutex::new([0; 5]);
     {
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-        if *said < 5 {
+        let said = &mut said[role as usize];
+        if *said < 2 {
             *said += 1;
             tracing::info!(?role, size = ?views.size, level, constant, "a stand-in for the indirect light");
         }
@@ -824,6 +908,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 }
                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
             }
+            // Its own pass ([`thin_haze`]), after the gathering is done.
+            Role::Gather => {}
             Role::Miss => {
                 // The points afresh, from this frame's depth: the diffuse
                 // stand-in makes them later in the frame.
@@ -867,6 +953,11 @@ mod tests {
         assert_eq!(role(b"..CS_CacheScreenSpaceRadiance_eed2fc35.."), Some(Role::Radiance));
         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
         assert_eq!(role(b"CS_TemporalResolve"), None);
+        assert_eq!(role(b"..CS_Gather_Classified_9_255b235d_Wrapped.."), Some(Role::Gather));
+        assert_eq!(parse_haze(""), 1.0);
+        assert_eq!(parse_haze(" 0.4 "), 0.4);
+        assert_eq!(parse_haze("2"), 1.0);
+        assert_eq!(parse_haze("-1"), 1.0);
         assert_eq!(role(b"..CS_RayMiss_de6b91a6_Wrapped.."), Some(Role::Miss));
         assert_eq!(role(b"..CS_RayMiss_Volumetrics_3c5d8c00_Wrapped.."), None);
         assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), None);

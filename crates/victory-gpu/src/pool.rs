@@ -465,6 +465,11 @@ pub(crate) fn texture_room() -> u64 {
     (lock(&TEXTURES).blocks() as u64 * block_bytes()).saturating_sub(HELD.load(Ordering::Relaxed))
 }
 
+/// The largest piece cut from a block ([`Pool::fits`]).
+pub(crate) fn largest_piece() -> u64 {
+    block_bytes() / 2
+}
+
 /// [`Pool::fits`] of the texture blocks, for a texture of `len` bytes.
 pub(crate) fn has_room(len: u64) -> bool {
     const ALIGN: u64 = 1 << 16;

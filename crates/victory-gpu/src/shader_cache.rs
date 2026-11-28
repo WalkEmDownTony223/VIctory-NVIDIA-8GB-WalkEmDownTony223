@@ -128,6 +128,7 @@ fn build() -> [u8; 32] {
             "VICTORY_LDS_BOUNDS",
             "VICTORY_LDS_FIRST_INIT",
             "VICTORY_LOOPS_WAVE",
+            "VICTORY_HDR_CLAMP",
         ] {
             bytes.extend_from_slice(name.as_bytes());
             bytes.push(b'=');

@@ -618,6 +618,10 @@ pub(crate) struct State {
     /// the indirect light follows (`crate::ambient`): root parameter, bytes
     /// into the view heap.
     ambient_tables: Vec<(u8, u32)>,
+    /// The fog's light a gathering program last wrote, for
+    /// `crate::ambient::thin_haze`: the view heap it is in, its view there
+    /// and its size.
+    gathered_fog: std::cell::Cell<Option<(usize, D3D12_GPU_DESCRIPTOR_HANDLE, [u32; 2])>>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -946,6 +950,19 @@ pub(crate) static HEAP_TEXTURES_RECHECKED: [AtomicU64; 2] = [AtomicU64::new(0), 
 /// Uploads of textures already on the card made while it had no room for
 /// new ones, since the start.
 pub(crate) static HEAP_TEXTURES_REUPLOADED_FULL: AtomicU64 = AtomicU64::new(0);
+
+/// Slots a pass holds back for room before it stops (`VICTORY_TEXTURE_HELD_CAP`,
+/// default 128; 1024 before). Each such look costs the thread that records
+/// the frame some 15-20 us and makes nothing: in a cutscene with the card at
+/// its texture line, passes held 6,000-35,000 slots a second and took 150-550
+/// ms a second. The slots not reached stay due for the next pass.
+/// From trustno1-coder/VIctory-NVIDIA pull request 1095 (bentsignal).
+fn held_cap() -> i32 {
+    static CAP: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        std::env::var("VICTORY_TEXTURE_HELD_CAP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(128)
+    })
+}
 
 /// Whether a pass over the textures picked by index on a full card holds
 /// back the slots that need a new host copy (`VICTORY_FULL_CARD_PASS=0`:
@@ -1654,6 +1671,9 @@ impl State {
             return false;
         }
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+            if self.pipeline == 0 {
+                once!("a draw with no pipeline set is dropped");
+            }
             return false;
         };
         if p.compute || p.mesh != mesh {
@@ -1698,6 +1718,10 @@ impl State {
         if indexed {
             let v = self.index;
             let Some(shadow) = crate::shadow::find_any(v.address, u64::from(v.size)) else {
+                once!(
+                    address = format_args!("{:#x}", v.address),
+                    "an indexed draw whose index buffer has no host copy is dropped"
+                );
                 return false;
             };
             shadow.refresh(list, v.address, u64::from(v.size));
@@ -2102,6 +2126,7 @@ impl State {
             None => {
                 let shadow = address.and_then(|a| find(a).map(|s| (a, s)));
                 let Some((index, held)) = host.dynamic_in(&mut self.slot_chunks, 1) else {
+                    once!("a root UAV found no free dynamic view slot: the draw is dropped");
                     return false;
                 };
                 self.dynamic.extend(held.map(|(at, k)| (key.0, host.id(), at, k)));
@@ -2173,6 +2198,7 @@ impl State {
             None => {
                 let shadow = address.and_then(|a| crate::shadow::find(a, 1).map(|s| (a, s)));
                 let Some((index, held)) = host.dynamic_in(&mut self.slot_chunks, 1) else {
+                    once!("a root SRV found no free dynamic view slot: the draw is dropped");
                     return false;
                 };
                 self.dynamic.extend(held.map(|(at, k)| (key.0, host.id(), at, k)));
@@ -3182,7 +3208,7 @@ impl State {
                         // (`most`), or until the card has room; the pass
                         // goes on, within a count that bounds one pass.
                         host.texture_slot_held(index, write, frame + most);
-                        if refused > 1024 {
+                        if refused > held_cap() {
                             break;
                         }
                     } else if refused > 256 {
@@ -3514,6 +3540,8 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            crate::pipeline::note_drop(self.pipeline as This);
             // A stage of the structure builder that cannot be bound is a
             // dropped stage: the others stop too.
             if crate::pipeline::is_builder(self.pipeline as This) {
@@ -3550,11 +3578,18 @@ impl State {
         self.buffers_written();
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
         if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
-            && crate::ambient::on()
-            && self.ambient(list, p, role)
+            && (crate::ambient::on() || crate::ambient::haze_on())
         {
-            self.host_pipeline = 0;
-            self.host_roots[1] = 0;
+            // The gathering of the fog is over when the title goes on to the
+            // lamps' light in it; what it gathered has not been read yet.
+            let thinned = role == crate::ambient::Role::Air
+                && self.gathered_fog.take().is_some_and(|(heap, image, size)| {
+                    heap == self.heaps[0] && crate::ambient::thin_haze(list, image, size)
+                });
+            if self.ambient(list, p, role) || thinned {
+                self.host_pipeline = 0;
+                self.host_roots[1] = 0;
+            }
         }
         if p.stages.first().is_some_and(|s| s.shader.probe.is_some()) {
             self.light_probe(list, p, true);
@@ -3627,11 +3662,22 @@ impl State {
             let desc = unsafe { host.GetDesc() };
             Some((desc, heap.gpu_handle((start + offset * 4) / 32)))
         };
+        if role == Role::Gather {
+            if crate::ambient::haze_on()
+                && let Some((d, image)) = entry(ResourceType::Uav, crate::ambient::HAZE)
+                && d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                && d.Format.0 == 10
+            {
+                self.gathered_fog.set(Some((self.heaps[0], image, [d.Width as u32, d.Height])));
+            }
+            return false;
+        }
         let at = match role {
             Role::Resolve => LIGHT,
             Role::Radiance => RADIANCE,
             Role::Air => AIR,
             Role::Miss => MISS_LIGHT,
+            Role::Gather => crate::ambient::HAZE,
         };
         // Variants of the miss program bind the rays' image and the depth at
         // other places of their tables than the one found first (run
@@ -3789,7 +3835,7 @@ impl State {
                 }
                 plain
             }),
-            Role::Radiance | Role::Air => image,
+            Role::Radiance | Role::Air | Role::Gather => image,
         };
         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
             once!(?role, "no stand-in for the indirect light: other tables");
@@ -5156,8 +5202,8 @@ impl State {
         // The stand-in for reflections after the program that gives rays that
         // found nothing the sky (`crate::ambient`, `Role::Miss`; foxhound).
         if kind == DISPATCH
-            && let Some(role @ crate::ambient::Role::Miss) = p.stages.first().and_then(|s| s.shader.ambient)
-            && crate::ambient::on()
+            && let Some(role @ (crate::ambient::Role::Miss | crate::ambient::Role::Gather)) = p.stages.first().and_then(|s| s.shader.ambient)
+            && (crate::ambient::on() || crate::ambient::haze_on())
             && self.ambient(list, p, role)
         {
             self.host_pipeline = 0;
