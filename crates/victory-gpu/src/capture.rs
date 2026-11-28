@@ -152,7 +152,31 @@ pub(crate) fn wanted(n: u64) -> bool {
     // run, so single frames cannot be compared between runs).
     let first = WORLD.load(std::sync::atomic::Ordering::Relaxed);
     let in_world = world_on() && first != u64::MAX && n > first && (n - first).is_multiple_of(8);
-    folder().is_some() && (n.is_power_of_two() || listed(n) || before_world || in_world)
+    folder().is_some() && (n.is_power_of_two() || listed(n) || before_world || in_world || timed(n))
+}
+
+/// `VICTORY_CAPTURE_EVERY_S=<seconds>`: a frame is saved that often too, for
+/// runs no one watches. The answer for a frame stays the same however often it
+/// is asked.
+fn timed(n: u64) -> bool {
+    static EVERY: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    let Some(every) = *EVERY.get_or_init(|| {
+        let seconds: u64 = std::env::var("VICTORY_CAPTURE_EVERY_S").ok()?.trim().parse().ok()?;
+        (seconds > 0).then(|| std::time::Duration::from_secs(seconds))
+    }) else {
+        return false;
+    };
+    // The frame chosen last and when; none yet at the first frame asked.
+    static LAST: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match *last {
+        Some((frame, _)) if frame == n => true,
+        Some((_, at)) if at.elapsed() < every => false,
+        _ => {
+            *last = Some((n, std::time::Instant::now()));
+            true
+        }
+    }
 }
 
 /// Saves 8-bit RGBA or BGRA rows (`pitch` bytes apart) as frame `n`.
