@@ -27,6 +27,12 @@ is drained again and what the CPU changed is written. The title stands still
 meanwhile. `frame recorder: the frame is captured` in the log and `frame.bin`
 in the folder mean it is done; `failed.txt` that it failed.
 
+Right before the captured frame and after it the recorder writes
+`slots-start.txt` and `slots-end.txt`: every texture slot of the title's view
+heap that does not show its record's view, with what is known of why (counts at
+the top), and the slots without a view record as ranges. A slot the replay
+finds empty is looked up there by its number.
+
 **Read `notes.txt`**: everything that could not be recorded is listed there
 (and in every replay's report). Only the line with the totals, waits of the
 drawing queue and lists of another queue (the relay's copies) are expected.
@@ -130,6 +136,13 @@ report counts them). `--no-merge` runs the copies as recorded.
 | `--images <folder>` | runs the frame once and saves the textures its shaders write (or `--texture <id>[.<sub>]`, repeatable) as pictures, with least, mean and greatest values; `--raw`: the values too; of a buffer named, its bytes |
 | `--until <list>:<command>` | nothing but barriers after that command |
 | `--dump <text>` | the DXIL of the pipelines named, in `shaders` |
+| `VICTORY_REPLAY_SLOTS=<slot>,...` | with `--flow`: these heap slots too, at each command listed (ones a shader picks from memory) |
+| `VICTORY_REPLAY_SLOT_AS=<a>=<b>,...` | heap slot `a` holds what slot `b` holds: does a missing or wrong view explain a pixel? |
+
+A lost device names the step, and with `--breadcrumbs` the faulting address,
+the resources there (`res <id>`) and the command each unfinished list stopped
+at. `--images --raw` also writes the bytes of textures it cannot show (block
+compressed ones), with size, row pitch and format in the file's name.
 
 The `--diverge` family runs the recorded copies without the merge.
 

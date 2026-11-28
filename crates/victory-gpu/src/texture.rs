@@ -821,6 +821,14 @@ fn claim_upload(
     (!was_uploaded || was_dirty).then_some(!was_uploaded)
 }
 
+/// Whether a prelude upload is left out when the host has written its
+/// texture since the list was recorded; `VICTORY_PRELUDE_RECHECK=0`: not
+/// checked, as before.
+fn prelude_recheck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PRELUDE_RECHECK").is_none_or(|v| v != "0"))
+}
+
 /// A title texture deferred to submission time so `staging.refresh()` runs
 /// before deciding whether `HostList::prelude` must record `CopyTextureRegion`.
 #[derive(Clone)]
@@ -842,6 +850,24 @@ impl PreludeUpload {
     /// list's prelude must record `CopyTextureRegion` into `self.copy.texture`.
     pub(crate) fn finish_refresh(&self) -> Option<bool> {
         use std::sync::atomic::Ordering::Relaxed;
+        // The host wrote the texture (a bake's copy into it) after this list
+        // was recorded, on another recording thread: its title memory holds
+        // what it held before, often another texture's bytes, and copying it
+        // over the host's contents would leave them there for good, as no
+        // later list uploads a host-written texture
+        // (trustno1-coder/VIctory-NVIDIA pull request 33).
+        if prelude_recheck() && host_wrote(self.resource) {
+            static LEFT_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = LEFT_OUT.fetch_add(1, Relaxed) + 1;
+            if n <= 8 || n.is_power_of_two() {
+                tracing::warn!(
+                    so_far = n,
+                    resource = format_args!("{:#x}", self.resource),
+                    "prelude upload left out: the host wrote the texture after the list that samples it was recorded (VICTORY_PRELUDE_RECHECK=0: uploaded)"
+                );
+            }
+            return None;
+        }
         let Some(first_upload) = claim_upload(&self.staging.uploaded, &self.staging.dirty) else {
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::TexSkipped, 1);

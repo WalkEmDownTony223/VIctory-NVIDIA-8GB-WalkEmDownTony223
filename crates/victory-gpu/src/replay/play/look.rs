@@ -181,6 +181,13 @@ pub fn flow(
                         if !compute {
                             line(&format!("  targets {targets}"));
                         }
+                        // Slots a shader picks from memory, asked for by number.
+                        for s in std::env::var("VICTORY_REPLAY_SLOTS").unwrap_or_default().split(',') {
+                            if let Ok(s) = s.trim().parse::<u32>() {
+                                let text = slot_text(&slot_at(heap, s), &called);
+                                line(&format!("  slot {s}: {text}"));
+                            }
+                        }
                         for ((graphics, param), (text, values)) in &binds {
                             if *graphics == compute {
                                 continue;
@@ -360,6 +367,12 @@ impl Player {
             let format = if matches!(f.Format.0, 39 | 53 | 60) { f.Format.0 } else { own };
             let Some(bytes) = texel_bytes(format) else {
                 say(format!("{called}.{sub}: format {format} is not shown"));
+                if images.raw
+                    && let Some(all) = self.contents_of(id, sub)?
+                {
+                    let name = format!("{id:05}.{sub}.{}x{}.p{}.f{format}.raw", f.Width, f.Height, f.RowPitch);
+                    std::fs::write(images.folder.join(name), &all)?;
+                }
                 continue;
             };
             let Some(all) = self.contents_of(id, sub)? else {

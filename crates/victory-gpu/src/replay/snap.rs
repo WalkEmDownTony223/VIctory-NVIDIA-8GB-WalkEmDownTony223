@@ -128,6 +128,7 @@ pub(super) fn present(r: &Recorder, texture: &ID3D12Resource, state: u32) {
         std::mem::take(&mut phase.missing),
     );
     let mut finished = None;
+    let mut report = None;
     match &mut phase.stage {
         Stage::Waiting => {
             let due = match r.settings.at {
@@ -154,7 +155,10 @@ pub(super) fn present(r: &Recorder, texture: &ID3D12Resource, state: u32) {
                     "frame recorder: the next frame is captured"
                 );
                 match Capture::new(r) {
-                    Ok(c) => phase.stage = Stage::Capturing(Box::new(c)),
+                    Ok(c) => {
+                        phase.stage = Stage::Capturing(Box::new(c));
+                        report = Some("slots-start.txt");
+                    }
                     Err(e) => stop(r, &mut phase, &*e),
                 }
             }
@@ -176,6 +180,7 @@ pub(super) fn present(r: &Recorder, texture: &ID3D12Resource, state: u32) {
                     if let Stage::Capturing(c) = std::mem::replace(&mut phase.stage, Stage::Done) {
                         finished = Some((c, std::mem::take(&mut *lock(&r.held))));
                     }
+                    report = Some("slots-end.txt");
                 }
                 Err(e) => stop(r, &mut phase, &*e),
             }
@@ -184,6 +189,16 @@ pub(super) fn present(r: &Recorder, texture: &ID3D12Resource, state: u32) {
         Stage::Capturing(_) | Stage::Done => {}
     }
     drop(phase);
+    // Which texture slots show nothing, and why: asked with no lock of the
+    // recorder held, as it takes the descriptor and texture locks.
+    if let Some(name) = report {
+        let began = Instant::now();
+        let text = crate::descriptor::texture_slot_report(crate::frame::current());
+        match std::fs::write(r.folder.join(name), text) {
+            Ok(()) => tracing::info!(name, ms = began.elapsed().as_millis() as u64, "frame recorder: texture slots written down"),
+            Err(e) => tracing::warn!("frame recorder: {name} not written: {e}"),
+        }
+    }
     // What was kept alive goes without a lock held.
     drop(finished);
 }

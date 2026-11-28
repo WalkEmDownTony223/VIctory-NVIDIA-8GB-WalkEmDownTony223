@@ -215,6 +215,11 @@ impl Ranges {
         Some(at)
     }
 
+    /// Whether [`Ranges::take`] would find a place.
+    fn fits(&self, len: u64, align: u64) -> bool {
+        self.0.iter().any(|(&start, &size)| start.next_multiple_of(align) + len <= start + size)
+    }
+
     fn give(&mut self, mut start: u64, mut len: u64) {
         self.1 += len;
         if let Some((&before, &size)) = self.0.range(..start).next_back()
@@ -357,6 +362,17 @@ impl<B: Clone> Pool<B> {
         Some((Piece { block: i, start, len }, block.memory.clone(), again))
     }
 
+    /// Whether a block there is has a free part for `len` bytes now (pieces
+    /// that still rest do not count): a texture cut from it takes none of
+    /// the card's memory that is not taken already.
+    fn fits(&mut self, len: u64, align: u64, now: u64) -> bool {
+        if len == 0 || len > block_bytes() / 2 {
+            return false;
+        }
+        self.rested(now);
+        self.blocks.iter().flatten().any(|b| b.free.1 >= len && b.free.fits(len, align))
+    }
+
     /// A new block from `make`, unless one was refused less than 500 ms ago
     /// (codec-d/cool_fox 08e4574d: a refused 64 MiB block is not asked for
     /// again for each small texture; the blocks there are still used).
@@ -447,6 +463,12 @@ static HELD: AtomicU64 = AtomicU64::new(0);
 /// by us that new textures take first.
 pub(crate) fn texture_room() -> u64 {
     (lock(&TEXTURES).blocks() as u64 * block_bytes()).saturating_sub(HELD.load(Ordering::Relaxed))
+}
+
+/// [`Pool::fits`] of the texture blocks, for a texture of `len` bytes.
+pub(crate) fn has_room(len: u64) -> bool {
+    const ALIGN: u64 = 1 << 16;
+    on() && lock(&TEXTURES).fits(len.next_multiple_of(ALIGN), ALIGN, now())
 }
 
 /// For the memory line: blocks of textures and of staging buffers, in MiB.
@@ -763,7 +785,7 @@ pub(crate) unsafe fn texture(
     let mut textures = lock(&TEXTURES);
     textures.fullest = fullest_first();
     let taken = textures.take_ripe(info.SizeInBytes, info.Alignment.max(1), now(), Ripe::now(), || {
-        if !GROW.load(Ordering::Relaxed) && no_grow() {
+        if !GROW.load(Ordering::Relaxed) && no_grow() || crate::resource::blocks_only() {
             return None;
         }
         let desc = D3D12_HEAP_DESC {
@@ -829,6 +851,18 @@ pub(crate) unsafe fn texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fit_is_found_only_in_a_free_part_large_enough() {
+        let mut r = Ranges::new(1 << 20);
+        assert!(r.fits(1 << 20, 1 << 16));
+        let a = r.take(3 << 16, 1 << 16).unwrap();
+        r.take(10 << 16, 1 << 16).unwrap();
+        assert!(!r.fits(4 << 16, 1 << 16), "3 parts are left at the end");
+        assert!(r.fits(3 << 16, 1 << 16));
+        r.give(a, 3 << 16);
+        assert!(!r.fits(4 << 16, 1 << 16), "two parts of 3 do not make one of 4");
+    }
 
     #[test]
     fn the_fullest_block_with_room_is_cut_from_when_asked() {

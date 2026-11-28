@@ -651,15 +651,25 @@ impl Player {
             *at = Instant::now();
         };
         let mut at = Instant::now();
-        player.make_resources(options.buffers, &options.only_buffers)?;
+        if let Err(e) = player.make_resources(options.buffers, &options.only_buffers) {
+            return Err(player.failed("resources", e));
+        }
         step("resources", &mut at);
-        player.make_pipelines(options.shaders.as_deref())?;
+        if let Err(e) = player.make_pipelines(options.shaders.as_deref()) {
+            return Err(player.failed("pipelines", e));
+        }
         step("pipelines", &mut at);
-        player.make_descriptors()?;
+        if let Err(e) = player.make_descriptors() {
+            return Err(player.failed("descriptors", e));
+        }
         step("descriptors", &mut at);
-        player.load_contents()?;
+        if let Err(e) = player.load_contents() {
+            return Err(player.failed("contents", e));
+        }
         step("contents", &mut at);
-        player.make_masters(options.buffers, options.restore)?;
+        if let Err(e) = player.make_masters(options.buffers, options.restore) {
+            return Err(player.failed("copies to restore from", e));
+        }
         step("copies to restore from", &mut at);
         let steps: Vec<String> = steps
             .iter()
@@ -681,6 +691,24 @@ impl Player {
             steps.join(", ")
         ));
         Ok(player)
+    }
+
+    /// The error of a step, with what the device and the debug layer say.
+    fn failed(&self, what: &str, e: anyhow::Error) -> anyhow::Error {
+        if let Some(q) = &self.info {
+            for m in debug_messages(q) {
+                eprintln!("{m}");
+            }
+        }
+        // SAFETY: a plain query.
+        if let Err(r) = unsafe { self.device.GetDeviceRemovedReason() } {
+            eprintln!("replay: device removed: {r}");
+        }
+        for n in &self.notes {
+            eprintln!("replay: note: {n}");
+        }
+        removal(&self.device);
+        e.context(format!("replay: {what} failed"))
     }
 
     fn note(&mut self, n: String) {
@@ -767,8 +795,12 @@ impl Player {
                 _ => gpu::to_props(p),
             }
         };
-        // Flags a replay has no use for: sharing, display, not zeroed.
-        const DROP: i32 = 0x1 | 0x8 | 0x20 | 0x1000;
+        // Flags a replay has no use for: sharing, display, not zeroed, and
+        // "not resident" (0x800, the host's, which then asks for the memory
+        // itself): a replay that kept it faulted on the first copy into such
+        // a resource (an RTX 4060 Ti: device removed while the contents
+        // were loaded).
+        const DROP: i32 = 0x1 | 0x8 | 0x20 | 0x800 | 0x1000;
         let used_by_buffers_only: HashSet<u32> = {
             let mut textures = HashSet::new();
             for r in &self.frame.resources {
@@ -869,6 +901,10 @@ impl Player {
             };
             match (result, made) {
                 (Ok(()), Some(res)) => {
+                    // For the breadcrumbs' report of a fault.
+                    let name = windows::core::HSTRING::from(format!("res {}", r.id));
+                    // SAFETY: a live resource.
+                    unsafe { res.SetName(&name) }?;
                     // SAFETY: a live resource.
                     let va = if is_buffer {
                         unsafe { res.GetGPUVirtualAddress() }
@@ -1231,6 +1267,17 @@ impl Player {
                     for i in 1..*n {
                         self.device
                             .CopyDescriptorsSimple(1, at(first + i), at(*first), kind);
+                    }
+                }
+                if !sampler {
+                    for pair in std::env::var("VICTORY_REPLAY_SLOT_AS").unwrap_or_default().split(',') {
+                        if let Some((a, b)) = pair.split_once('=')
+                            && let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>())
+                            && a < h.count
+                            && b < h.count
+                        {
+                            self.device.CopyDescriptorsSimple(1, at(a), at(b), kind);
+                        }
                     }
                 }
                 let mut all = Vec::new();
@@ -3127,7 +3174,10 @@ impl Player {
     fn once(&mut self, o: &Options, (built, report): &mut (Sends, Report)) -> Result<Vec<u64>> {
         self.restore(o.restore)?;
         self.fresh = false;
-        let stamps = self.send(built, o)?;
+        let stamps = match self.send(built, o) {
+            Ok(s) => s,
+            Err(e) => return Err(self.failed("running the frame", e)),
+        };
         if let Some((db, _, hash, _)) = self.picture_now()? {
             report.pictures.push((db, hash));
         }
@@ -3424,6 +3474,57 @@ fn uav_barrier(res: Option<&ID3D12Resource>) -> D3D12_RESOURCE_BARRIER {
 }
 
 /// Any placed resource to any other: waits for all writes.
+/// What the system's breadcrumbs say of a lost device (nothing without
+/// `--breadcrumbs`).
+fn removal(device: &ID3D12Device) {
+    let Ok(dred) = device.cast::<ID3D12DeviceRemovedExtendedData1>() else {
+        return;
+    };
+    // SAFETY: the outputs are the runtime's, valid while the device lives;
+    // nodes are walked as linked, histories have their counts.
+    unsafe {
+        if let Ok(fault) = dred.GetPageFaultAllocationOutput1() {
+            eprintln!("replay: page fault at {:#x}", fault.PageFaultVA);
+            for (what, head) in [
+                ("inside", fault.pHeadExistingAllocationNode),
+                ("inside freed", fault.pHeadRecentFreedAllocationNode),
+            ] {
+                let mut node = head;
+                let mut n = 0;
+                while let Some(a) = node.as_ref()
+                    && n < 16
+                {
+                    let name = if a.ObjectNameW.is_null() {
+                        "unnamed".to_owned()
+                    } else {
+                        a.ObjectNameW.to_string().unwrap_or_default()
+                    };
+                    eprintln!("replay:   {what} {name} (type {})", a.AllocationType.0);
+                    node = a.pNext;
+                    n += 1;
+                }
+            }
+        }
+        if let Ok(crumbs) = dred.GetAutoBreadcrumbsOutput() {
+            let mut node = crumbs.pHeadAutoBreadcrumbNode;
+            while let Some(p) = node.as_ref() {
+                let done = p.pLastBreadcrumbValue.as_ref().copied().unwrap_or(0);
+                if done < p.BreadcrumbCount && !p.pCommandHistory.is_null() {
+                    let history = std::slice::from_raw_parts(p.pCommandHistory, p.BreadcrumbCount as usize);
+                    let from = (done as usize).saturating_sub(3);
+                    let to = (done as usize + 3).min(history.len());
+                    let ops: Vec<i32> = history[from..to].iter().map(|o| o.0).collect();
+                    eprintln!(
+                        "replay: a list stopped at {done} of {} commands; operations {from}..{to}: {ops:?}",
+                        p.BreadcrumbCount
+                    );
+                }
+                node = p.pNext;
+            }
+        }
+    }
+}
+
 fn alias() -> D3D12_RESOURCE_BARRIER {
     D3D12_RESOURCE_BARRIER {
         Type: D3D12_RESOURCE_BARRIER_TYPE_ALIASING,
