@@ -24,10 +24,10 @@ The Belobug, robtacconelli and avatarmanz repositories named here were no longer
 | VIctory-7900XTX PR 431 | LeonardoS11, crediting ScarlettPort | instruction decoding and format size |
 | [victory-fork PR 1264](https://github.com/fxceless/victory-fork/pull/1264) | UwUCammie | skin bake textures uploaded before the bake |
 
-## In testing, not yet in this repository's code
+## Added after the first version
 
-Applied locally on 2026-11-27 and still being judged ([findings](docs/nvidia-findings.md)).
-"Off" means the code is there but the current settings do not use it.
+Added to the code on 2026-11-28, and still being judged ([findings](docs/nvidia-findings.md)).
+"Off" means the code is there but the usual settings do not use it.
 
 | Source | By | What |
 |---|---|---|
@@ -45,7 +45,35 @@ Applied locally on 2026-11-27 and still being judged ([findings](docs/nvidia-fin
 | [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) at `3d52ac8` | readmet3xt-lab and its contributors | stand-in for reflections; clearing unused bytes of placed views (part of their memory leak fix); skipping the heat-haze pass (off) |
 | The same, after Belobug | Ahyildiz | violet leftovers dropped from the light estimate |
 
-Written for this fork, in testing: a gray stand-in for textures not loaded yet (off).
+From [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA), by
+commit or open pull request number there, and from other forks:
+
+| Source | By | What |
+|---|---|---|
+| Commit 89fd9361 | trustno1-coder's fork | a cap on view entries nothing releases (long sessions) |
+| Parts of commit 64d4931b | trustno1-coder; memory stack by skornuta | the texture sweep skips copies already let go; letting go of idle textures (off) |
+| Commit c1d81790 | Caasares (Diego Casares) | the right mask bit for lanes 32-63 in programs run as two halves |
+| Commit feb90ade | nawnie | division fix-up with NaN inputs |
+| Commit 0745a5de | krofty | bounds kept for single-dword loads |
+| Commit a12e0ae2, a port of VIctory-7900XTX 325 | illuminatedfellow | a crash in shader translation |
+| Commit 1d3b4143, a port of [victory-fork PR 1320](https://github.com/fxceless/victory-fork/pull/1320) | CwWwWwW | split submissions give their descriptor slots back |
+| [Pull request 33](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/33) | Ahyildiz | a late upload no longer overwrites what the card wrote into a texture |
+| [Pull request 686](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/686), a port of [victory-fork PR 1376](https://github.com/fxceless/victory-fork/pull/1376) | kibagami-nc, from spk-c | a texture read back again after its memory is reused |
+| Commits eeb17cca, 4f497097, 89cfae29 | readmet3xt-lab | water and other 64-lane programs on 32-lane cards |
+| Commit 854f57ff, a port of Vice-Tay c125c0c ([victory-fork 1243](https://github.com/fxceless/victory-fork/issues/1243)) | regiumlepidi | thread numbering in groups of several waves |
+| Translator part of commit 64d4931b | trustno1-coder, carrying [foxhound](https://github.com/readmet3xt-lab/foxhound) work | dark patches on water: loops, shared memory bounds and set-up |
+| Part of commit 8fc22547 | trustno1-coder | the underwater program translates again |
+| [Pull request 560](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/560) | kibagami-nc | a loop retry that no longer hides what widening needs |
+| Commits 50c15a14, 2f81d0c8 | readmet3xt-lab | shader writes into write-combined memory kept on the card (off) |
+| [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra) | ToLIManl and its contributors | the memory limits of its 4 GB profile (a setting, not in the usual ones) |
+
+Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
+assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to
+frame replay, textures cut from free parts of memory blocks on a full card (off) and a card
+memory line in the log.
+
+The score on the front page uses the published method of
+[PortWatch VI](https://portwatch-vi.xyz/#method).
 
 Settings learned from others: `VICTORY_PLACED_ORDER=1` (trustno1-coder/VIctory-NVIDIA);
 `VICTORY_LEVELS_ON_DEMAND` for cards under 11 GB (foxhound's launcher; it did not help here).

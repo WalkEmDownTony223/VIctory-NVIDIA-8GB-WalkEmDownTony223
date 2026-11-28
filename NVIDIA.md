@@ -17,32 +17,62 @@ Test machine and frame rates: [README](README.md#results).
 | `v_nop`-family decoding, size of format 191 | ported | did not fix the speckled arms here |
 | Skin bake uploads its own textures first | ported, merged by hand | with changed settings, speckled arms gone |
 | Profile written at exit in a recording build (`--cfg pgo_record`) | original | for profile-guided builds |
+| Water and other 64-lane programs on 32-lane cards, shader and texture fixes from other forks (2026-11-28) | ported | refused programs 6 to 3 |
+| Card memory line in the log, empty-slot report in recorded frames, replay fix (2026-11-28) | original | for finding faults |
 
 ## Settings used
 
-Environment variables, not defaults in the code. Series S profile.
+Environment variables, not defaults in the code. Series S profile. These are the usual
+settings, used for the 19 fps run of 2026-11-28.
 
 ```text
-VICTORY_VIEW_BYTES=0
-VICTORY_CARD_BUFFERS_MB=1024
-VICTORY_CARD_BUFFERS_MIN_KB=64        (1024: slower; shapes maybe less bad)
-VICTORY_FETCH_CHECK=1
-VICTORY_POOL_BLOCK_MB=16
-VICTORY_POOL_NO_GROW=1
-VICTORY_POOL_FULLEST=1
-VICTORY_SLOT_CHUNKS=1
-VICTORY_CLEAN_STAMP=1
-VICTORY_PIPELINE_BOOK=1
-VICTORY_UPSCALER=6
-VICTORY_TEXTURE_NO_WAIT=0
-VICTORY_CARD_STEPS=2
 VICTORY_AMBIENT=0.8
-VICTORY_AMBIENT_AIR=1.4
+VICTORY_AMBIENT_AIR=0.8
+VICTORY_AMBIENT_SPECULAR=1
+VICTORY_CARD_AWAKE=1
+VICTORY_CARD_BUFFERS_MB=1024
+VICTORY_CARD_BUFFERS_MIN_KB=64
+VICTORY_CARD_REHASH_RUNS=1
+VICTORY_CARD_STEPS=2
+VICTORY_CLEAN_STAMP=1
+VICTORY_FETCH_CHECK=1
 VICTORY_FRAME_INTERVAL_MS=16.667
+VICTORY_INDIRECT_BATCH=2
+VICTORY_INDIRECT_WINDOW=1
+VICTORY_JOIN_COPIES=1
+VICTORY_JOIN_PARTS=8
+VICTORY_LEAVE_OUT=02384a60fda6f2d0
+VICTORY_MAP_THREADS=1
+VICTORY_PIPELINE_BOOK=1
+VICTORY_PLACED_ORDER=1
+VICTORY_POOL_BLOCK_MB=16
+VICTORY_POOL_FULLEST=1
+VICTORY_POOL_NO_GROW=1
+VICTORY_RAW_VIEW_CLAMP=0
+VICTORY_RELAY=2
+VICTORY_RELAY_COPY=1
+VICTORY_SHOW_AFTER=1
+VICTORY_SLOT_CHUNKS=1
+VICTORY_SMALL_TEXTURE_KB=0
+VICTORY_STALE_TEXTURES=0
+VICTORY_SYNC_FINE=1
+VICTORY_TEXTURE_NO_WAIT=0
+VICTORY_THIN=1
+VICTORY_TITLE_PRIORITIES=0
+VICTORY_UPLOAD_AHEAD=1
+VICTORY_UPSCALER=6
+VICTORY_VIEW_BYTES=0
+VICTORY_WIDE_BACK=1
 ```
 
-They go on top of the other settings of [scripts/play.ps1](scripts/play.ps1)'s non-safe
-set. Build: `RUSTFLAGS=-C target-cpu=native`, `CARGO_PROFILE_RELEASE_LTO=fat`,
+The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
+`_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.
+
+For the better picture at much lower speed, change or add:
+`VICTORY_CARD_BUFFERS_MB=256`, `VICTORY_CARD_BUFFERS_MIN_KB=4096`,
+`VICTORY_D3D12_BACKGROUND=0`.
+
+Build: `RUSTFLAGS=-C target-cpu=native`, `CARGO_PROFILE_RELEASE_LTO=fat`,
 `cargo build --locked --release -p victory`.
 
 Known problems are listed in the [README](README.md#known-problems).

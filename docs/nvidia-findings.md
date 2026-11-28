@@ -8,10 +8,55 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Black and dark red surfaces: a full card (2026-11-28)
+
+**The main cause found so far: the 8 GB card runs out of room, and textures that do not fit
+leave their surfaces black or wrong.**
+
+- A recorded frame showed why uniforms came out dark red and shiny: the shirt's pixel program
+  read a slot of the game's view heap that held an empty view, for all of its material layers.
+  Replaying the frame with that slot filled from the one beside it drew the uniforms orange.
+  Which textures end up missing differs from launch to launch.
+- Replaying that frame first lost the graphics device: the replay made its resources with the
+  host's "created not resident" heap flag and never made them resident. Fixed.
+- A later run limited the card's copies of the game's buffers to 256 MB, from 4 MB up
+  (`VICTORY_CARD_BUFFERS_MB=256`, `VICTORY_CARD_BUFFERS_MIN_KB=4096`,
+  `VICTORY_D3D12_BACKGROUND=0`, taken from VIctory-Hydra's 4 GB profile). The table, walls,
+  faces and orange uniforms in the player's screenshot were drawn properly.
+
+| Same build, busy scenes | Usual settings | 256 MB of buffer copies |
+|---|---|---|
+| Speed | about 19 fps | **about 5.5 fps** |
+| Texture data uploaded | 2,299 MB | 3,827 MB |
+| Loaded textures refreshed on a full card (a log count) | 27,500 | 3,500 |
+| Buffer copies turned down | 69 | 0 |
+
+One run each, a few minutes long. The limit is not usable for play: every frame waited about
+120 ms for the card. What is wanted is the same room without that cost; not found yet.
+
+Still open in that run: **multicolour speckled patches** on some wall decorations and objects,
+**spikes of broken geometry** that flicker, and speed.
+
+### Other changes since the last update
+
+- **Water.** Compute programs for water and the underwater view asked for 64-lane waves, which
+  this driver refuses. They are now translated for 32-lane waves, with the related fixes from
+  other forks. Programs without a host pipeline fell from 6 to 3. No underwater scene has
+  been tried.
+- A texture upload could overwrite what the game's skin and clothing assembly had just written,
+  depending on thread timing. Fixed from an open pull request; on its own it did not cure the
+  faults above.
+- Two speed changes (smaller jobs for the descriptor records; leaving out a decal clean-up
+  program) showed **no clear gain**: about 50 ms a frame against 56, with fewer draws.
+- Textures cut from free parts of memory blocks on a full card are in the code but **off**
+  (`VICTORY_BLOCK_FILL=1` turns them on): the one run with them froze while the world loaded,
+  with another game also running, so the cause is not known.
+- The log now has a card memory line every few seconds, to see what takes the room.
+
 ## Latest tests (later on 2026-11-27)
 
-These runs used further fixes that are **being tested locally and are not in this repository's
-code yet** (sources in [CREDITS.md](../CREDITS.md#in-testing-not-yet-in-this-repositorys-code)).
+These runs used further fixes, added to this repository on 2026-11-28 (sources in
+[CREDITS.md](../CREDITS.md#added-after-the-first-version)).
 All at 1920x1080, Series S profile, with `VICTORY_AMBIENT_AIR=1.4`.
 
 | Setup | Average fps | Average frame | What the player's screenshots showed |
@@ -33,7 +78,9 @@ All at 1920x1080, Series S profile, with `VICTORY_AMBIENT_AIR=1.4`.
 
 ## Black and missing textures
 
-Where it stands: **much better than before, not solved.** Cell furniture, doors, posters and
+**Update, 2026-11-28:** see [a full card](#black-and-dark-red-surfaces-a-full-card-2026-11-28).
+
+Where it stood on 2026-11-27: **much better than before, not solved.** Cell furniture, doors, posters and
 characters are usually drawn properly now; some faces, a guard's uniform or a window surround
 still come out black in places.
 
@@ -69,8 +116,13 @@ Settings, from runs that went wrong:
 
 ## Dark red, shiny clothes and broken walls
 
+**Update, 2026-11-28:** the dark red uniforms come from textures missing from their slots, and
+were gone in the run that gave textures more room
+([a full card](#black-and-dark-red-surfaces-a-full-card-2026-11-28)). What follows is how it
+looked before that was known.
+
 Orange uniforms come out dark red with white shiny patches, and in some runs the walls of the
-cell and corridor are mostly dark or garbled. **Cause unknown. Open.**
+cell and corridor are mostly dark or garbled.
 
 - It differs from launch to launch, with identical settings: one run was clean and the next,
   on the same setup, showed both faults.
@@ -85,7 +137,7 @@ cell and corridor are mostly dark or garbled. **Cause unknown. Open.**
 ## Later runs with the texture changes
 
 Same machine, 1920x1080, Series S profile. Each row is one run of 3-6 minutes; these use code
-that is **not in this repository yet**. The fourth setup was clean once and broken once.
+added to this repository on 2026-11-28. The fourth setup was clean once and broken once.
 
 | Setup | Average fps | Average frame | What was seen |
 |---|---|---|---|
@@ -145,8 +197,8 @@ link-time optimized, native-CPU build.
 - Characters in front of window panes are drawn with smeared, speckled or see-through patches.
 - [victory-fork PR 907](https://github.com/fxceless/victory-fork/pull/907) describes such a fault
   (the console tests depth before certain pixel programs run, and the translation did not) and
-  fixes it. It is being tested locally (see Latest tests) and is not in this repository's code
-  yet. Its comments include one report of a hard system crash on Windows 10 with another card
+  fixes it. It is in this repository since 2026-11-28 (see Latest tests); the speckled patches near
+  windows and posters are not shown to be gone. Its comments include one report of a hard system crash on Windows 10 with another card
   and driver; none happened here.
 
 ## Speed

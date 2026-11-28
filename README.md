@@ -3,14 +3,15 @@
 **An experimental fork of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer,
 tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title natively on Windows.
 
-| At a glance (2026-11-27) | |
+| At a glance (2026-11-28) | |
 |---|---|
 | Speed | **About 20 fps at 1080p** in the opening prison section, up from 3.5 |
-| Playable? | Not yet: black or missing textures and flickering shapes |
+| Score | **62.6%** on [PortWatch VI's method](#score), self-assessed |
+| Picture | Not right yet: black or missing textures, speckled patches and flickering shapes |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
-**Jump to:** [Results](#results) · [Known problems](#known-problems) · [Build and run](#build-and-run) ·
+**Jump to:** [Score](#score) · [Results](#results) · [Known problems](#known-problems) · [Build and run](#build-and-run) ·
 [Findings](docs/nvidia-findings.md) · [Credits](CREDITS.md)
 
 **This repository contains no game files, code or assets.** You need your own copy of the
@@ -18,6 +19,30 @@ game. It is not affiliated with or endorsed by the game's developer or publisher
 
 Forked from VIctory-Belobug-AMD by Belobug, which was no longer online on 2026-11-27. Its
 README is kept at [docs/README-Belobug-AMD.md](docs/README-Belobug-AMD.md).
+
+## Score
+
+**62.6%**, worked out with the scoring method of
+[PortWatch VI](https://portwatch-vi.xyz/#method) (its `scoring.js` as read on 2026-11-28).
+**This is our own assessment. PortWatch has not reviewed, listed or verified this fork.**
+
+On that scale a build is worth 50% once it is *Playable* (you control a character in the world,
+with the HUD working). Four tracks fill the other 50%:
+
+| Track | Weight | Rating used | Value | Points |
+|---|---|---|---|---|
+| Playable | | Character moved with keyboard and mouse in the world, HUD prompts shown | | 50.0 |
+| Story progress | 35% | Stuck in the opening: nothing past it has been tried | 0 | 0.0 |
+| Rendering | 25% | Lit, but major effects missing: no ray tracing, black surfaces, speckles | 0.5 | 6.3 |
+| Performance | 20% | About 19 fps on the [test machine](#test-machine), divided by 30 | 0.64 | 6.4 |
+| Stability | 20% | Unknown: only runs of a few minutes have been made | 0 | 0.0 |
+| **Total** | | | | **62.6** |
+
+- Score = 50 + 50 x (0.35 x story + 0.25 x rendering + 0.20 x performance + 0.20 x stability).
+- The speed is from the usual settings. The settings that draw the picture better run at about
+  5.5 fps, so they are not mixed into this score.
+- Stability counts as nothing until long sessions have been tried. The recent short runs ended
+  without errors; some earlier ones with experimental settings froze or crashed.
 
 ## Test machine
 
@@ -45,8 +70,10 @@ Series S profile, which renders below the output size and upscales.
 | Skin fix, full link-time optimization, `CARD_STEPS=1` | 16.0 | 62 ms |
 | Profile-guided build, small card buffers from 1 MB | 15.0 | 67 ms |
 | Profile-guided build (no clear gain, more stalls) | 19.1 | 52 ms |
-| **Best with this repository's code:** full link-time optimization, current settings | **19.8** | 51 ms |
-| In testing, not yet in this repository: best of four runs (the others 19.3-19.8) | 21.7 | 46 ms |
+| Best of 2026-11-27's first code: full link-time optimization | **19.8** | 51 ms |
+| Further fixes of 2026-11-27: best of four runs (the others 19.3-19.8) | 21.7 | 46 ms |
+| 2026-11-28 code, usual settings, one run | 19.1 | 52 ms |
+| 2026-11-28 code, 256 MB of buffer copies (better picture) | 5.5 | 181 ms |
 
 ### 1280x720 output
 
@@ -81,7 +108,8 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 | Problem | Notes |
 |---|---|
-| Black or missing textures: faces, doors, tables, posters | The 8 GB card runs out of room; a fix is being tested ([details](docs/nvidia-findings.md#black-and-missing-textures)) |
+| Black or dark red surfaces: faces, doors, tables, clothes | The 8 GB card runs out of room. Giving textures more room cured most of it in one run, at about a quarter of the speed ([details](docs/nvidia-findings.md#black-and-dark-red-surfaces-a-full-card-2026-11-28)) |
+| Multicolour speckled patches on some walls and objects | Cause not known |
 | Broken or stretched shapes that flicker | Hidden only by turning shortcuts off, at less than half the speed |
 | Wet or pink looking surfaces, dark blotches on clothes | Likely missing reflections; being tested |
 | Smeared or speckled characters in front of windows | A fix is being tested |
