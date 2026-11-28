@@ -18,6 +18,7 @@ Test machine and frame rates: [README](README.md#results).
 | Skin bake uploads its own textures first | ported, merged by hand | with changed settings, speckled arms gone |
 | Profile written at exit in a recording build (`--cfg pgo_record`) | original | for profile-guided builds |
 | Water and other 64-lane programs on 32-lane cards, shader and texture fixes from other forks (2026-11-28) | ported | refused programs 6 to 3 |
+| The rest of pull request 388: `CS_CollectTriangles_Meshlets` on 32-lane cards (2026-11-28; the first push here had only part of it) | ported | refused programs 3 to 2; no visible change, same speed |
 | Card memory line in the log, empty-slot report in recorded frames, replay fix (2026-11-28) | original | for finding faults |
 | Scripted keys in every build, timed screenshots (2026-11-28) | original | unattended test runs |
 
