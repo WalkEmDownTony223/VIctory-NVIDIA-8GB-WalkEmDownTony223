@@ -7,7 +7,7 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 |---|---|
 | Speed | **About 28 fps at 1080p** in a scripted walk through the opening, up from 3.5 |
 | Score | **65.8%** on [PortWatch VI's method](#score), self-assessed |
-| Picture | Much better, not right yet: some dark surfaces, flickering shapes |
+| Picture | Much better, not right yet: a brown haze in some rooms, dark shadows, flickering shapes |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
@@ -113,10 +113,15 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Black or dark red surfaces: faces, doors, tables, clothes | The 8 GB card runs out of room. Using the empty space inside texture blocks cured most of it in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
 | Multicolour speckled patches on some walls and objects | Seen before; cause not known |
 | Broken or stretched shapes that flicker | Hidden only by turning shortcuts off, at less than half the speed |
+| Brown haze in the day room, which footage of the game running natively does not show | Cause found; `VICTORY_HAZE` weakens it ([details](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
+| Shadows much darker than the native game under that haze | Indirect light is estimated, not traced |
 | Wet or pink looking surfaces, dark blotches on clothes | Likely missing reflections; being tested |
 | Smeared or speckled characters in front of windows | A fix is being tested |
 | Blocky lighting | Cause not known |
-| Some 64-lane compute programs are refused by the NVIDIA driver | Open |
+| Speckled dark patches on clothes in places | Cause not known |
+| The graphics driver now and then resets, ending the run (Windows event 153) | Cause not known |
+| Two 64-lane compute programs are refused by the NVIDIA driver | Open |
+| A run can end while loading with "memory allocation failed" | The game needs about 21 GB; other programs left too little of the 32 GB PC |
 
 `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower. Details of every run:
 [findings](docs/nvidia-findings.md).

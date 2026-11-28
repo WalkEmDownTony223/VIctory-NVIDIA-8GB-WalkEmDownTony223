@@ -71,6 +71,14 @@ commit or open pull request number there, and from other forks:
 | [Pull request 745](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/745), after VIctory PR 3124 | GaussianGuaicai | sign extension of 16-bit shader results |
 | [Pull request 646](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/646), a port of VIctory PR 2449 by makmatvey | kibagami-nc | a null constant buffer view clears its slot |
 | [Pull request 388](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/388) | fromrivertothesea | two decal compute programs on 32-lane cards |
+| [Pull request 996](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/996) | invismann | mesh draws the console gives only a width for |
+| [Pull request 1019](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1019) | invismann | a lane exchange on 32-lane cards |
+| [Pull request 894](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/894) | Starchaser1024 | barriers around uneven 64-lane loops and writes by address |
+| [Pull request 534](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/534) | Wiktorxd-1, from aki-gta6/aki-runtime by way of ProjectLeonida/mandy | no black specks from invalid numbers; HDR values bounded |
+| [Pull request 1111](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1111) | ghptc | depth-plane views that are not overwritten while in use |
+| [Pull request 1095](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1095) | bentsignal | the texture pass stops sooner on a full card |
+| [Pull request 800](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/800) | oVolkra | dropped draws named with the reason |
+| [Pull request 1098](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1098) | ballsimulation | scripted key times counted from when the world appears |
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

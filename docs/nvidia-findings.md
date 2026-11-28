@@ -8,6 +8,48 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Brown haze in the day room (2026-11-28)
+
+The day room is drawn under a brown veil, with the people near the camera almost black. Footage
+of the game running natively shows clear air there: teal walls, orange uniforms, a sharp
+corridor behind the bars.
+
+Found by recording one frame there and replaying it with parts changed (the recording holds game
+data and is not published):
+
+| Step of the frame | Program | What it does here |
+|---|---|---|
+| Gather | `CS_Gather_Classified_*` | adds up the fog's light along each view ray, at half size. **The haze's colour is made here** |
+| Blend | `CS_ReconstructRaymarchClassified*` | mixes it with earlier frames |
+| Apply | `CS_ApplyCombinedDeferred` | puts it on the picture |
+
+- At the traced spots the picture is close to black before the last step, and nearly all their
+  colour comes from the fog.
+- `VICTORY_AMBIENT_AIR`, the limit meant for this veil, acts on the volume of
+  `CS_AccumulateLocalLightInscatteringVolume`. Wiping that volume changed no pixel of the replayed
+  frame by more than 2 of 255, so it cannot cure this veil (an older note,
+  [fork-ray-tracing.md](fork-ray-tracing.md), says the veil stays with it).
+- Replaying the frame without the fog's light gave a clear corridor and teal walls, with shadows
+  near black: darker than the native game.
+- Likely cause, not proven: without ray tracing the light probes hold the sky's light indoors.
+
+**`VICTORY_HAZE=<0 to 1>`** (new, off unless set) keeps that share of the gathered light.
+In test walks at `VICTORY_HAZE=0.15` the cell, the doorway and the hallway were drawn with
+clear air and colours close to the native footage. The day room itself has not been reached in a
+test walk with it yet: one walk ended early in a graphics driver reset (Windows event 153,
+which this PC also logged before the setting existed), another before the guard got there.
+
+## Newer fixes from other forks (2026-11-28)
+
+Six more pull requests of trustno1-coder/VIctory-NVIDIA were ported
+([CREDITS](../CREDITS.md#added-after-the-first-version)). From the same view at the window the
+build with them gave 27.5 and 28.9 fps against 27.0 and 28.1 before: **no measurable speed
+change**. One further pull request (845) passed its own tests but made 5,587 of the game's
+25,787 shaders fail to translate, so it is left out: count the shaders after porting.
+
+An earlier comparison that showed 31 against 26 fps was wrong: the runs ended in different
+places.
+
 ## Empty space in texture blocks (2026-11-28)
 
 The new card memory line showed why textures were turned away: the blocks textures are packed
