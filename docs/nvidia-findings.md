@@ -30,13 +30,31 @@ data and is not published):
   frame by more than 2 of 255, so it cannot cure this veil (an older note,
   [fork-ray-tracing.md](fork-ray-tracing.md), says the veil stays with it).
 - Replaying the frame without the fog's light gave a clear corridor and teal walls, with shadows
-  near black: darker than the native game.
+  near black, darker than the native game. That is with the fog removed entirely, not weakened
+  (measurements below).
 - Likely cause, not proven: without ray tracing the light probes hold the sky's light indoors.
 
 **`VICTORY_HAZE=<0 to 1>`** (off unless set) keeps that share of the gathered light. At
 `VICTORY_HAZE=0.15` the cell, the doorway, the hallway and the day room are drawn with the veil
-mostly gone and colours closer to the native footage. Its shadows stay darker than the native
-game's; raising the light stand-in (`VICTORY_AMBIENT` from 0.8 to 1.5) barely changed them.
+mostly gone and colours closer to the native footage. Raising the light stand-in
+(`VICTORY_AMBIENT` from 0.8 to 1.5) barely changed the picture.
+
+**Correction:** earlier versions of these pages said the shadows were darker than the native
+game's. That was judged by eye, and measuring does not support it. Brightness of whole pictures
+from footage of the native game and from test screenshots (0-255; the median is the middle
+pixel). The camera positions are only roughly alike, so read this loosely:
+
+| Day room | Darkest 5% | Median | Brightest 5% |
+|---|---|---|---|
+| Native, seen from the entrance | 3 | 15-17 | 94-110 |
+| Native, by the phones | 9-10 | 35-37 | 107-121 |
+| Here, `VICTORY_HAZE=0.07` (one walk) | 4-5 | 20-27 | 65-74 |
+| Here, `VICTORY_HAZE=0.15` | 6-13 | 22-26 | 68-81 |
+| Here, haze not reduced | 20-25 | 44-46 | 107-125 |
+
+With the haze reduced, the dark and middle tones fall within or near the native range, and the
+brightest areas measure dimmer. The numbers do not show which of 0.07 and 0.15 is closer. The
+hallway measured close to the footage at 0.15.
 
 ### The driver reset with the first version, and the fix
 
@@ -55,6 +73,14 @@ The cause was very likely writing to the image while it was no longer in a writa
 | **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | haze thinned in every picture; no reset in 2 walks and an 8-minute run |
 
 These are few runs, so a rare reset cannot be ruled out yet.
+
+## Grainy dark patches on clothes (2026-11-28)
+
+A recorded hallway frame shows soft dark patches with grainy edges on a guard's trousers and on
+a person behind a window. Replaying it, the darkness is set where the surface is lit, and the
+patches sit where a body would shade itself. The grain is probably noise from soft shadows on
+moving characters that the game's own smoothing over frames does not remove. That is not
+proven, and the characters' motion data was not checked. Nothing was changed.
 
 ## Fifteen later fixes (2026-11-28, evening)
 

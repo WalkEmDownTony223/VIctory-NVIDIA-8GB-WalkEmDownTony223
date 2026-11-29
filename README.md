@@ -7,7 +7,7 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 |---|---|
 | Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
-| Picture | Much closer than at the start; shadows too dark, some grain and broken shapes left |
+| Picture | Much closer than at the start; a haze in some rooms, some grain and broken shapes left |
 | Stability | No failure in the last 10 test runs; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
@@ -35,7 +35,7 @@ with the HUD working). Four tracks fill the other 50%:
 |---|---|---|---|---|
 | Playable | | Character moved with keyboard and mouse in the world, HUD prompts shown | | 50.0 |
 | Story progress | 35% | Stuck in the opening: nothing past it has been tried | 0 | 0.0 |
-| Rendering | 25% | Lit, but major effects missing: no ray tracing, shadows too dark | 0.5 | 6.3 |
+| Rendering | 25% | Lit, but major effects missing: no ray tracing | 0.5 | 6.3 |
 | Performance | 20% | 27.1 fps on the [test machine](#test-machine), divided by 30 | 0.90 | 9.0 |
 | Stability | 20% | Crashes sometimes ([why](#stability)) | 0.55 | 5.5 |
 | **Total** | | | | **70.8** |
@@ -135,10 +135,9 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 | Problem | Notes |
 |---|---|
-| Shadows darker than the native game, clearest with the haze reduced | Indirect light is estimated, not traced; raising the estimate barely helps |
 | No ray tracing | Left off |
-| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` weakens it; off unless set |
-| Grainy, speckled edges where shadows fall on clothes | Being traced |
+| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE` (0.07 to 0.15 tried) weakens it; off unless set |
+| Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |
 | Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
 | Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
 | Speckled patches on some walls and objects, smeared characters in front of windows, wet-looking surfaces, blocky lighting | Seen in earlier builds; not rechecked one by one |
