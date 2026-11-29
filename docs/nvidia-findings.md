@@ -8,6 +8,43 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Night of 2026-11-28 to 29
+
+Test walks from the cell to the day room and past it, diagnostics build unless said. Single
+runs; speed differences of a few frames a second may be noise.
+
+**Wave64 programs on 32 lanes.** With the rewrite of
+[pull request 1504](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1504), each host lane
+runs two console lanes. Of the title's shaders 195 do not translate (198 before), the two compute
+programs the driver refused now build, and the shader tests pass (361, none failing). The
+exact form is slow to build: two shadow programs and one lighting program took the driver
+21 to 41 s the first time. A frame now waits at most 12 s for compute pipelines, one under way
+included, so a first run does not trip the game's 30 s freeze limit; their dispatches are left
+out until they are built. In a first walk three pipelines passed that wait and the game went on.
+
+One change from the other fork was left out (the guard around loops reached with no lane left):
+without that fork's later fallback it made five working programs, among them the cascaded shadow
+classification, ask for 64 lanes again. Its follow-up for pixel reads in divergent branches was
+needed with the lane rules: without it 5,785 shaders did not translate.
+
+**One-frame black textures.** Recording every presented frame showed a table, a poster and once a
+character's whole shirt black for a single frame. The title moves textures about as it streams,
+and on a full card the slot was blanked until the new copy existed. A moved or resized texture's
+old copy now stays for up to two frames. In one recording each: 109 blinking blocks against
+123 to 335 without it, and the table and door did not blink.
+
+**A full card and large textures.** With 4 MB texture blocks, textures over 2 MB never fit the
+free parts of blocks: 72,000 to 112,000 requests in a walk, among them layered 512x512 sets that
+may be wall grime. With 16 MB blocks none were turned away, a walk ran at 28.0 fps against 24.9,
+and the walls past the day room were drawn properly. Ragged black strips on those walls were
+seen once with 4 MB blocks and did not appear in a second such run, so the link is not proven.
+
+**Still seen:** a soft shadow thrown across the cell ceiling for one frame, and flicker on walls
+while the camera moves.
+
+The normal build (no diagnostics) with all of the above then ran a seven-minute scripted walk
+with no crash and no refused pipeline.
+
 ## Brown haze in the day room (2026-11-28)
 
 The day room is drawn under a brown veil, with the people near the camera almost black. Footage

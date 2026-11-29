@@ -22,6 +22,11 @@ Test machine and frame rates: [README](README.md#results).
 | Card memory line in the log, empty-slot report in recorded frames, replay fix (2026-11-28) | original | for finding faults |
 | Scripted keys in every build, timed screenshots (2026-11-28) | original | unattended test runs |
 | A timed screenshot no longer frees memory the card is still writing (diagnostics builds, 2026-11-28) | original | ends the driver resets seen in test runs |
+| Eleven fixes from other forks: compute pipeline waits, signed shader results, lane rules, texture sizes, fences, constant tables (2026-11-29) | ported | tests pass |
+| Wave64 compute programs rewritten exactly for 32-lane cards (trustno1-coder pull request 1504) | ported | no compute program refused in test walks (2 were before); 3 more shaders translate |
+| A frame waits at most 12 s for slow compute pipelines, one under way included (2026-11-29) | original | a first run with 40 s pipelines does not trip the game's 30 s freeze limit |
+| A moved texture stays on screen up to two frames on a full card (`VICTORY_KEEP_FRAMES`, 2026-11-29) | original | fewer one-frame black textures in recordings |
+| Screenshots can carry the numbers overlay; the flash recorder sees the picture shown (diagnostics, 2026-11-29) | original | for finding faults |
 | `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
@@ -31,7 +36,7 @@ Test machine and frame rates: [README](README.md#results).
 ## Settings used
 
 Environment variables, not defaults in the code. Series S profile. These are the usual
-settings, used for the 28.6 fps scripted walk of 2026-11-28.
+settings, used for the 28.6 fps scripted walk of 2026-11-28 (with 4 MB texture blocks then).
 
 ```text
 VICTORY_AMBIENT=0.8
@@ -54,7 +59,7 @@ VICTORY_LEAVE_OUT=02384a60fda6f2d0
 VICTORY_MAP_THREADS=1
 VICTORY_PIPELINE_BOOK=1
 VICTORY_PLACED_ORDER=1
-VICTORY_POOL_BLOCK_MB=4
+VICTORY_POOL_BLOCK_MB=16
 VICTORY_POOL_FULLEST=1
 VICTORY_POOL_NO_GROW=1
 VICTORY_RAW_VIEW_CLAMP=0

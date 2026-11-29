@@ -92,6 +92,21 @@ commit or open pull request number there, and from other forks:
 | Commit a45bea7d | JoeY54 | the light stand-in reads depth in a valid state |
 | Commit 3e803d88 | Wiktorxd-1 | invalid numbers removed from the light stand-in channel by channel |
 | Commit 759f05c1 | wike1701, from fxceless/victory-fork a918163 | shared memory set up before a barrier |
+| Commits 8d5f456f (from [victory-fork PR 1312](https://github.com/fxceless/victory-fork/pull/1312)), 923e38cc, 88244e8d | fxceless, trustno1-coder | a dispatch waits for its compute pipeline, within a cap per frame |
+| Commit 9790ba0c, from Marvisak/VIctory 1095 | ghptc, from ESAT586 | signed scalar add and subtract keep their carry |
+| Commit 532127a7 | Melow-code | scalar minimum and maximum set their flag |
+| Commit c8c89138, after Marvisak/VIctory 3124 | GaussianGuaicai | sign extension of 16-bit results |
+| Commit 16d9c75c, a port of Marvisak/VIctory 1582 | Capt-Speed | lanes that are off in lane-swizzle instructions |
+| Commit 8b718587 | trustno1-coder | pixel quad reads inside divergent branches translate |
+| Commit 85c425a9 | 0xkn0wh3r3 | a list's write into a fence's value wakes its waiters |
+| Commit b02c8334 | Nazzgy | the real number of mip levels counted when a view is made |
+| Commit 17949795 | brunofgmag (Bruno Magalhães) | a program's constant table starts after its instructions |
+| [Pull request 1939](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1939), a port of Marvisak/VIctory 3619 | futurepro62, from notquiteog | an atomic subtraction on shared memory that NVIDIA's compiler refuses |
+| [Pull request 1504](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1504), its wave64 commit | aventureroestelar-source | wave64 programs rewritten exactly for 32-lane cards (`docs/wave64-folded.md`) |
+
+Written for this fork (night of 2026-11-29): the 12 s cap on waits for compute pipelines,
+keeping a moved texture on screen for up to two frames, the numbers overlay in screenshots, the
+flash recorder reading the shown picture, and the fix for timed screenshots.
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

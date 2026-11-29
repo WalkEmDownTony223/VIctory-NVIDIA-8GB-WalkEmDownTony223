@@ -3,12 +3,12 @@
 **An experimental fork of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer,
 tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title natively on Windows.
 
-| At a glance (2026-11-28) | |
+| At a glance (2026-11-29) | |
 |---|---|
 | Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
-| Picture | Much closer than at the start; a haze in some rooms, some grain and broken shapes left |
-| Stability | No failure in the 2 test runs since the last fix; only short runs tried ([details](#stability)) |
+| Picture | Much closer than at the start; a haze in some rooms, and some one-frame shadow and texture errors left |
+| Stability | No failure in the 17 test runs since the last crash fix; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
@@ -58,7 +58,7 @@ through the opening:
 | Failures | 8 | graphics driver reset, from a fault in the timed screenshots these test runs take (found and fixed that night) |
 | | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
 | | 2 | freeze while loading, from a ported fix that has since been removed |
-| Since that fix | 2, 9 minutes | no failure |
+| Since that fix, to the early hours of 2026-11-29 | 17, 100 minutes | no failure |
 
 **Correction:** an earlier version of this page blamed two of the driver resets on the first
 version of the haze setting. They came from the screenshot fault, which only the diagnostics
@@ -131,7 +131,9 @@ Series S profile, which renders below the output size and upscales.
 | Characters' mouths move | 16-bit buffer accesses keep their bits |
 | Speckled skin on arms gone | A character's skin textures are uploaded before the game combines them, with changed settings |
 | Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
-| More of the game's programs run on a 32-lane card | Shader fixes from other forks; 2 programs are still refused |
+| All compute programs met in these tests run on a 32-lane card | Wave64 programs rewritten for 32 lanes, with other shader fixes from other forks ([night of 2026-11-29](docs/nvidia-findings.md#night-of-2026-11-28-to-29)) |
+| Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
+| Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
 Details and settings: [NVIDIA.md](NVIDIA.md).
@@ -146,7 +148,10 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
 | Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
 | Speckled patches on some walls and objects, smeared characters in front of windows, wet-looking surfaces, blocky lighting | Seen in earlier builds; not rechecked one by one |
-| Two 64-lane compute programs are refused by the NVIDIA driver | Open |
+| A shadow thrown across the cell ceiling for a single frame, now and then | Open; seen in recorded frames |
+| Flicker on walls while the camera moves | Seen by the player; not yet captured frame by frame |
+| Ragged black strips along walls past the day room | Seen in one run with 4 MB blocks; not seen with 16 MB (one run) |
+| Some shadow programs take the driver up to 40 s to build the first time | Their effect is missing until then; later runs have them cached |
 | A run can end while loading with "memory allocation failed" | The game needs about 21 GB; close other programs on a 32 GB PC |
 
 `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower. Details of every run:
