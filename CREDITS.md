@@ -111,6 +111,10 @@ Written for this fork (night of 2026-11-29): the 12 s cap on waits for compute p
 keeping a moved texture on screen for up to two frames, the numbers overlay in screenshots, the
 flash recorder reading the shown picture, and the fix for timed screenshots.
 
+Written for this fork (2026-11-29): tiny textures made on a full card, which fixes walls drawn
+black in some launches; ranges of texture slots in the replay; the flash recorder switched on by a
+file.
+
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to
 frame replay, textures cut from free parts of memory blocks on a full card (off) and a card

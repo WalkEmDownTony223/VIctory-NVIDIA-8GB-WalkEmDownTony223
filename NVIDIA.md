@@ -27,6 +27,8 @@ Test machine and frame rates: [README](README.md#results).
 | A frame waits at most 12 s for slow compute pipelines, one under way included (2026-11-29) | original | a first run with 40 s pipelines does not trip the game's 30 s freeze limit |
 | A moved texture stays on screen up to two frames on a full card (`VICTORY_KEEP_FRAMES`, 2026-11-29) | original | fewer one-frame black textures in recordings |
 | Screenshots can carry the numbers overlay; the flash recorder sees the picture shown (diagnostics, 2026-11-29) | original | for finding faults |
+| Textures of 64 KB or less, colour palettes among them, are made on a full card (`VICTORY_TINY_TEXTURE_KB`, 2026-11-29) | original | fixes walls, window frames and bunk drawn black in some launches ([findings](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
+| The replay can fill a range of texture slots from another; the flash recorder can be switched on while the game runs (diagnostics, `VICTORY_POP_WHILE`, 2026-11-29) | original | for finding faults |
 | `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
@@ -80,6 +82,10 @@ VICTORY_WC_NO_BACK=1
 VICTORY_WC_NO_BACK_MIN_KB=1024
 VICTORY_WIDE_BACK=1
 ```
+
+`VICTORY_SMALL_TEXTURE_KB=0` avoids a stutter on a full card. Use it only with a build that has
+the tiny-texture rule (added 2026-11-29): without that rule this setting drew walls black in some
+launches.
 
 For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
 between 0 and 1).

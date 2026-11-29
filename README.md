@@ -132,6 +132,7 @@ Series S profile, which renders below the output size and upscales.
 | Speckled skin on arms gone | A character's skin textures are uploaded before the game combines them, with changed settings |
 | Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
 | All compute programs met in these tests run on a 32-lane card | Wave64 programs rewritten for 32 lanes, with other shader fixes from other forks ([night of 2026-11-29](docs/nvidia-findings.md#night-of-2026-11-28-to-29)) |
+| Walls, window frames and bunk no longer left black for a whole run (seen in 4 of about 60 test runs before) | Textures of 64 KB or less, the colour palettes among them, are loaded even on a full card ([details](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
 | Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
@@ -146,7 +147,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE` (0.07 to 0.15 tried) weakens it; off unless set |
 | Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |
 | Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
-| Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
+| Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)); the [black walls](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29) of some launches fixed 2026-11-29 |
 | Speckled patches on some walls and objects, smeared characters in front of windows, wet-looking surfaces, blocky lighting | Seen in earlier builds; not rechecked one by one |
 | A shadow thrown across the cell ceiling for a single frame, now and then | Open; seen in recorded frames |
 | Flicker on walls while the camera moves | Seen by the player; not yet captured frame by frame |

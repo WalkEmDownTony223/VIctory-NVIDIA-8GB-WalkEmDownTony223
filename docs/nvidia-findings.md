@@ -8,6 +8,41 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Black walls in some launches (2026-11-29)
+
+In 4 of about 60 test runs, the cell walls, the window frame and the bunk were drawn black from
+start to end. **Cause found and fixed.**
+
+- Frames recorded from a black run and a good one were replayed. The draw that writes the wall's
+  surface colour wrote near black, (2, 2, 2) of 255, where the good run had (179, 176, 169).
+- Tinted surfaces take their colour from palettes: textures one row high, of a few kilobytes,
+  which the shader picks by slot number. In the black run the wall's slot was empty. With a
+  palette put into it in the replay, the wall had its colour.
+- On a full card with `VICTORY_SMALL_TEXTURE_KB=0` (the setting recommended below, against a
+  stutter), a new texture is only made if it fits a free part of a texture block, and those
+  blocks take 2D textures only. A palette first asked for after the card had filled was held for
+  the whole run.
+- **Fix:** textures of 64 KB or less are now made on a full card whatever that setting says
+  (`VICTORY_TINY_TEXTURE_KB`, 0 turns it off).
+
+| Recorded frame | One-row palettes never loaded | Wall-type materials without a colour |
+|---|---|---|
+| Before, a run that looked right | about 900 | 60 |
+| Before, a black run | about 1,200 | 242 |
+| With the fix | 0 | 1 |
+
+One recording each. Frame rates from the same view, one figure per run:
+
+| Build | With the fix | Switched off |
+|---|---|---|
+| Diagnostics | 27.5, 26.0 fps | 27.8, 27.6 fps (one of these two runs drew black walls) |
+| Normal | 25.9, 26.6 fps | 26.9 fps |
+
+No stall and no clear cost; a cost of about 1 fps could be hidden in that spread. The runs with
+the fix are too few to show that black walls cannot come back, and whether it cures other black
+objects has not been checked. Some other small textures are still left unloaded, with the fix and
+without; not looked into.
+
 ## Night of 2026-11-28 to 29
 
 Test walks from the cell to the day room and past it, diagnostics build unless said. Single
@@ -297,7 +332,9 @@ Settings, from runs that went wrong:
   every frame waited about 54 ms for the card.
 - Letting small textures onto a full card (`VICTORY_SMALL_TEXTURE_KB`) made busy frames wait
   30-40 ms for the game's memory remaps, against 0-3 ms without it. **Left off**
-  (`VICTORY_SMALL_TEXTURE_KB=0`).
+  (`VICTORY_SMALL_TEXTURE_KB=0`). **Correction, 2026-11-29:** on its own this setting also kept
+  colour palettes from loading, which drew walls black in some launches. Textures of 64 KB or less
+  are now loaded in spite of it ([black walls](#black-walls-in-some-launches-2026-11-29)).
 - `VICTORY_LEVELS_ON_DEMAND=1` switches off the shrinking of large textures. In its one run,
   34 GB of texture data was uploaded (5.5 GB in the run before) and far more surfaces were
   black. **Leave it off.**
