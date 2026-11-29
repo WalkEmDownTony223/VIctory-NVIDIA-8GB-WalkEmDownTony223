@@ -49,6 +49,9 @@ Three texture layout fixes were added afterwards (pull requests 892, 902 and 903
 them ran at 26.5 fps with nothing new seen, and the one warning about a texture that could not
 be tiled on read-back did not appear.
 
+Then byte and halfword loads from constant buffers (pull request 1285): 361 shader tests pass,
+the same 195 shaders do not translate, and one walk ran at 27.4 fps with nothing new seen.
+
 ## Brown haze in the day room (2026-11-28)
 
 The day room is drawn under a brown veil, with the people near the camera almost black. Footage
