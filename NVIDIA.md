@@ -29,7 +29,8 @@ Test machine and frame rates: [README](README.md#results).
 | Screenshots can carry the numbers overlay; the flash recorder sees the picture shown (diagnostics, 2026-11-29) | original | for finding faults |
 | Textures of 64 KB or less, colour palettes among them, are made on a full card (`VICTORY_TINY_TEXTURE_KB`, 2026-11-29) | original | fixes walls, window frames and bunk drawn black in some launches ([findings](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | The replay can fill a range of texture slots from another; the flash recorder can be switched on while the game runs (diagnostics, `VICTORY_POP_WHILE`, 2026-11-29) | original | for finding faults |
-| `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze |
+| `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze, but darkens the sky and clouds as much (found 2026-11-29) |
+| Scripted keys can press the mouse buttons (`LMB`, `RMB`, with `VICTORY_KBM_GTA`); the replay takes slot replacements from a file (`@<file>`) (2026-11-29) | original | test runs got through the robbery; finds surfaces drawn from missing textures |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
 | Key times counted from when the world appears; keys read from a file while running (2026-11-28) | ported and original | test runs that follow the screenshots |
@@ -73,6 +74,7 @@ VICTORY_SMALL_TEXTURE_KB=0
 VICTORY_STALE_TEXTURES=0
 VICTORY_SYNC_FINE=1
 VICTORY_TEXTURE_NO_WAIT=0
+VICTORY_TEXTURE_POOL=0
 VICTORY_THIN=1
 VICTORY_TITLE_PRIORITIES=0
 VICTORY_UPLOAD_AHEAD=1
@@ -87,8 +89,12 @@ VICTORY_WIDE_BACK=1
 the tiny-texture rule (added 2026-11-29): without that rule this setting drew walls black in some
 launches.
 
-For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
-between 0 and 1).
+`VICTORY_TEXTURE_POOL=0` (added 2026-11-29) gives each texture memory of its own: with the shared
+blocks the 8 GB card stood over its budget through the prologue. The frame rates above were
+measured with the blocks on.
+
+`VICTORY_HAZE` (0 to 1) thins the brown haze in the day room, but it also darkens the sky and
+clouds by the same share, so it is not part of these settings.
 
 The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
 `_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.
@@ -100,7 +106,7 @@ had another game open; it has not frozen in the many runs since.
 ### Test runs without a player
 
 For measuring and screenshots: `VICTORY_KEYS="8:Shift,40-43:Shift,105-106.5:W,..."` presses or
-holds keys (letters, digits, `Enter`, `Esc`, `Shift`, `Ctrl`, `Space`, arrows) at times in
+holds keys (letters, digits, `Enter`, `Esc`, `Shift`, `Ctrl`, `Space`, arrows, and `LMB` and `RMB` for the triggers) at times in
 seconds from the start; a time written `+5` counts from when the world appears. With
 `VICTORY_KEYS_FILE=<file>`, lines added to the file while the game runs (`<key> [<hold s>
 [<after s>]]`) are pressed. In a diagnostics build, `VICTORY_CAPTURE=<folder>` with

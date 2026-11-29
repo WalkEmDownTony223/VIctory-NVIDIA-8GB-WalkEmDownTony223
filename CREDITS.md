@@ -113,7 +113,7 @@ flash recorder reading the shown picture, and the fix for timed screenshots.
 
 Written for this fork (2026-11-29): tiny textures made on a full card, which fixes walls drawn
 black in some launches; ranges of texture slots in the replay; the flash recorder switched on by a
-file.
+file; later the same day, mouse buttons in scripted keys and slot replacements read from a file.
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

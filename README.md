@@ -5,9 +5,10 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 
 | At a glance (2026-11-29) | |
 |---|---|
-| Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
+| Score | **72.5%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
-| Picture | Much closer than at the start; a haze in some rooms, and some one-frame shadow and texture errors left |
+| Picture | Much closer than at the start; a brown haze in some rooms, textures popping in, and some one-frame shadow errors left |
+| How far | The prologue was played into Chapter 1 in a test run |
 | Stability | No failure in the 17 test runs since the last crash fix; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
@@ -23,9 +24,9 @@ README is kept at [docs/README-Belobug-AMD.md](docs/README-Belobug-AMD.md).
 
 ## Score
 
-**70.8%**, worked out with the scoring method of
+**72.5%**, worked out with the scoring method of
 [PortWatch VI](https://portwatch-vi.xyz/#method) (its `assets/js/scoring.js` as read on
-2026-11-28). **This is our own assessment. PortWatch has not reviewed, listed or verified this
+2026-11-29). **This is our own assessment. PortWatch has not reviewed, listed or verified this
 fork.**
 
 On that scale a build is worth 50% once it is *Playable* (you control a character in the world,
@@ -34,18 +35,21 @@ with the HUD working). Four tracks fill the other 50%:
 | Track | Weight | Rating used | Value | Points |
 |---|---|---|---|---|
 | Playable | | Character moved with keyboard and mouse in the world, HUD prompts shown | | 50.0 |
-| Story progress | 35% | Stuck in the opening: nothing past it has been tried | 0 | 0.0 |
-| Rendering | 25% | Lit, but major effects missing: no ray tracing | 0.5 | 6.3 |
+| Story progress | 35% | Prologue cleared: Chapter 1 reached and its boat driven | 0.1 | 1.75 |
+| Rendering | 25% | Lit, but major effects missing: no ray tracing | 0.5 | 6.25 |
 | Performance | 20% | 27.1 fps on the [test machine](#test-machine), divided by 30 | 0.90 | 9.0 |
 | Stability | 20% | Crashes sometimes ([why](#stability)) | 0.55 | 5.5 |
-| **Total** | | | | **70.8** |
+| **Total** | | | | **72.5** |
 
 - Score = 50 + 50 x (0.35 x story + 0.25 x rendering + 0.20 x performance + 0.20 x stability).
 - The speed is the average of the busy stretches (over 3,000 draws) of an eight-minute run of
   the normal build with `VICTORY_HAZE=0.15`. Busier places later in the game have not been
   measured.
-- The score before this one was 65.8. It rose because stability is now rated; the speed figure
-  is a little lower than the 28.6 used then, measured a different way.
+- The score before this one was 70.8. It rose only because the prologue is now cleared. That was
+  done on 2026-11-29 in a test run (diagnostics build, key presses scripted and checked against
+  screenshots), with the indoor reflection stand-in switched off for a comparison; later runs saw
+  the boat in Chapter 1 again with it on. The speed and stability ratings were not measured
+  again.
 
 ## Stability
 
@@ -130,7 +134,8 @@ Series S profile, which renders below the output size and upscales.
 | Most black and dark red surfaces gone in the tested places | Textures are packed into the empty space of the card's texture blocks |
 | Characters' mouths move | 16-bit buffer accesses keep their bits |
 | Speckled skin on arms gone | A character's skin textures are uploaded before the game combines them, with changed settings |
-| Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
+| Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)). **It darkens the sky and clouds too**: see [known problems](#known-problems) |
+| Graphics card stays within its memory budget (one test run) | Textures get memory of their own instead of shared blocks (`VICTORY_TEXTURE_POOL=0`, [details](docs/nvidia-findings.md#into-chapter-1-2026-11-29)) |
 | All compute programs met in these tests run on a 32-lane card | Wave64 programs rewritten for 32 lanes, with other shader fixes from other forks ([night of 2026-11-29](docs/nvidia-findings.md#night-of-2026-11-28-to-29)) |
 | Walls, window frames and bunk no longer left black for a whole run (seen in 4 of about 60 test runs before) | Textures of 64 KB or less, the colour palettes among them, are loaded even on a full card ([details](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
@@ -144,7 +149,10 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Problem | Notes |
 |---|---|
 | No ray tracing | Left off |
-| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE` (0.07 to 0.15 tried) weakens it; off unless set |
+| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE` weakens it, but at 0.15 also takes 85% of the sky's and clouds' light, so it is **no longer recommended** |
+| Textures popping in during cutscenes (seen by the player) | The card stood over its memory budget with shared texture blocks; with them off it did not in one run. Not yet judged by eye |
+| Some drawing skipped for a few seconds at a scene change | Temporary descriptor slots ran out (one of two long runs on 2026-11-29, and one on 2026-11-28) |
+| Wet-looking floors, glowing eyes and glasses indoors | Happens with `VICTORY_AMBIENT_SPECULAR` off: keep it at 1 |
 | Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |
 | Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
 | Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)); the [black walls](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29) of some launches fixed 2026-11-29 |

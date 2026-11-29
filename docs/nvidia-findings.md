@@ -8,6 +8,41 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Into Chapter 1 (2026-11-29)
+
+Two long test runs from a new game (diagnostics build, keys scripted and checked against
+screenshots) went through the day room and the interview into the robbery flashback; the second
+played the whole prologue and drove the boat in Chapter 1. The water, the boat's wake, a bridge
+and the corner map drew properly, at about 21 to 28 fps. No shader or pipeline failed that had not
+before. The robbery ran at only 6 to 12 fps for the few minutes the second run stayed in it. That
+second run had the reflection stand-in switched off, to compare.
+
+**What the player saw in it, and why**
+
+- **Clouds far too dark.** Cause: `VICTORY_HAZE`. The image it thins also holds the light of the
+  sky: in a recorded frame the sky's texels held 4 to 6 where the dim cell's held under 0.01, and
+  at 0.15 they were cut to 15%. A run without it drew bright clouds. **It is no longer
+  recommended**; without it the day room's brown haze returns. A version that leaves the sky and
+  far things alone is not written yet.
+- **Wet-looking floors and glowing eyes, glasses and lamps.** These came with the reflection
+  stand-in off; the same places with it on looked normal. Keep `VICTORY_AMBIENT_SPECULAR=1`.
+- **Textures popping in and choppy cutscenes.** The card stood over its memory budget for most of
+  the prologue, with 1.4 to 2 GB reserved in texture blocks and empty, and new textures were
+  refused. The screenshots the test build saves every few seconds probably added to the
+  choppiness.
+
+| From a new game to the day room | Memory log lines over budget | Lines with room for new textures | Median fps |
+|---|---|---|---|
+| Shared texture blocks on | 109 of 119 (by 380 MB on average) | 7 of 119 | 27.3 |
+| `VICTORY_TEXTURE_POOL=0` | 0 of 58 | 49 of 58 | 26.8 |
+
+One run each, and the first ran longer. From a Chapter 1 save, both ways stayed within budget at
+the same speed. Whether the pop-in is gone has not been judged by eye.
+
+**Another fault:** at one scene change in the second long run, temporary descriptor slots ran out
+and about 370 draws a frame were skipped for some 7 seconds. It did not happen at the same place
+in the first. Not fixed.
+
 ## Black walls in some launches (2026-11-29)
 
 In 4 of about 60 test runs, the cell walls, the window frame and the bunk were drawn black from
@@ -88,6 +123,10 @@ Then byte and halfword loads from constant buffers (pull request 1285): 361 shad
 the same 195 shaders do not translate, and one walk ran at 27.4 fps with nothing new seen.
 
 ## Brown haze in the day room (2026-11-28)
+
+**Correction, 2026-11-29:** the setting described here also darkens the sky and clouds by the same
+share, which went unnoticed in the indoor views it was tuned on. See
+[into Chapter 1](#into-chapter-1-2026-11-29).
 
 The day room is drawn under a brown veil, with the people near the camera almost black. Footage
 of the game running natively shows clear air there: teal walls, orange uniforms, a sharp
