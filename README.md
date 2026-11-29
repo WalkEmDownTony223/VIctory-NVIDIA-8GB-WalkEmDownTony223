@@ -119,7 +119,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Smeared or speckled characters in front of windows | A fix is being tested |
 | Blocky lighting | Cause not known |
 | Speckled dark patches on clothes in places | Cause not known |
-| The graphics driver now and then resets, ending the run (Windows event 153) | Cause not known |
+| The graphics driver resets, ending the run (Windows event 153) | Seen only with `VICTORY_HAZE` set, so far; leave it unset ([details](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
 | Two 64-lane compute programs are refused by the NVIDIA driver | Open |
 | A run can end while loading with "memory allocation failed" | The game needs about 21 GB; other programs left too little of the 32 GB PC |
 

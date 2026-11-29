@@ -36,8 +36,15 @@ data and is not published):
 **`VICTORY_HAZE=<0 to 1>`** (new, off unless set) keeps that share of the gathered light.
 In test walks at `VICTORY_HAZE=0.15` the cell, the doorway and the hallway were drawn with
 clear air and colours close to the native footage. The day room itself has not been reached in a
-test walk with it yet: one walk ended early in a graphics driver reset (Windows event 153,
-which this PC also logged before the setting existed), another before the guard got there.
+test walk with it yet: one walk ended early in a graphics driver reset (Windows event 153),
+another before the guard got there. A later walk reached the day room at 0.15 with the veil
+mostly gone, and another ended in the same driver reset.
+
+**Warning, and a correction:** an earlier version of this page said this PC had logged that
+reset before the setting existed. Those earlier entries came from the frame replay tool, not
+from the game. So far the reset has only been seen in game runs with `VICTORY_HAZE` set (2 of
+about 8), both as the first cutscene after the cell began. The setting is the main suspect; do
+not rely on it yet.
 
 ## Newer fixes from other forks (2026-11-28)
 
