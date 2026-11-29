@@ -70,7 +70,7 @@ The cause was very likely writing to the image while it was no longer in a writa
 | First | after the lamps' light, whatever the image's state | 2 resets in about 8 walks |
 | Waiting for the game's barrier | never ran: this title changes states elsewhere | no effect |
 | First, skipped when not writable | the log showed it skipping in every walk | no reset in 3 walks, haze thinned only part of the time |
-| **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | haze thinned in every picture; no reset in 2 walks and an 8-minute run |
+| **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | haze thinned in every picture; no reset in 4 walks and an 8-minute run |
 
 These are few runs, so a rare reset cannot be ruled out yet.
 

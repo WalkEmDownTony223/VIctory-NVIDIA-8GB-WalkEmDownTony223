@@ -8,7 +8,7 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 | Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
 | Picture | Much closer than at the start; a haze in some rooms, some grain and broken shapes left |
-| Stability | No failure in the last 10 test runs; only short runs tried ([details](#stability)) |
+| Stability | No failure in the last 12 test runs; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
@@ -54,11 +54,11 @@ through the opening:
 
 | | Runs | How they ended |
 |---|---|---|
-| All finished runs that day | 92, about 6.5 hours in all | 85 without a failure, 7 with one |
+| All finished runs that day | 94, about 6.6 hours in all | 87 without a failure, 7 with one |
 | Failures | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
 | | 2 | graphics driver reset, from the first version of the haze setting (fixed) |
 | | 2 | freeze while loading, from a ported fix that has since been removed |
-| Since the last failure | 10, 50 minutes | no failure |
+| Since the last failure | 12, 57 minutes | no failure |
 
 - Rated **Crashes sometimes**, not higher: the longest single run was 16 minutes, so long
   sessions are untried, and the code changed during the day.
