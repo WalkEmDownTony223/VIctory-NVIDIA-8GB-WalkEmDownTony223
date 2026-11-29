@@ -3156,8 +3156,31 @@ fn small_exempt(bytes: u64, largest: u64, used: u64, reserve: u64) -> bool {
     bytes > 0 && bytes <= largest && used.saturating_add(bytes) <= reserve
 }
 
+/// A copy of at most this many bytes (`VICTORY_TINY_TEXTURE_KB`, 64; 0: off)
+/// is made on a full card whatever [`small_textures`] says, with no reserve to
+/// run out. The title keeps the colors of walls, bunks and other tinted things
+/// in palettes: textures one row high of a few kilobytes, which a shader picks
+/// by index. They take no block part (blocks are filled with 2D textures), so
+/// on an 8 GB card that was full before they were first looked at they waited
+/// for the whole run, and everything tinted by them was drawn black (4 of
+/// about 60 test runs with `VICTORY_SMALL_TEXTURE_KB=0`).
+#[cfg(windows)]
+fn tiny_texture_bytes() -> u64 {
+    static BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BYTES.get_or_init(|| {
+        let asked = std::env::var("VICTORY_TINY_TEXTURE_KB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+        asked.unwrap_or(64).min(1024) << 10
+    })
+}
+
+/// Whether a copy of `bytes` is tiny: at most `largest`.
+#[cfg(any(windows, test))]
+fn tiny(bytes: u64, largest: u64) -> bool {
+    bytes > 0 && bytes <= largest
+}
+
 /// Whether the host copy a view of title words `desc` would need is let in on
-/// a full card ([`small_textures`]).
+/// a full card ([`small_textures`], [`tiny_texture_bytes`]).
 #[cfg(windows)]
 pub(crate) fn small_placed(desc: &[u32; 14]) -> bool {
     // SAFETY: 56 bytes in the description's layout.
@@ -3277,14 +3300,14 @@ pub(crate) fn small_object(this: This) -> bool {
 
 #[cfg(windows)]
 fn small_enough(desc: &ResourceDesc) -> bool {
-    let Some((largest, reserve)) = small_textures() else {
-        return false;
-    };
     if desc.dimension == BUFFER || !fills(desc) {
         return false;
     }
     let bytes = footprint(&desc.from_level(base_level(desc, 0))).map_or(0, |f| f.size);
-    small_exempt(bytes, largest, SMALL_TEXTURES.load(std::sync::atomic::Ordering::Relaxed), reserve)
+    tiny(bytes, tiny_texture_bytes())
+        || small_textures().is_some_and(|(largest, reserve)| {
+            small_exempt(bytes, largest, SMALL_TEXTURES.load(std::sync::atomic::Ordering::Relaxed), reserve)
+        })
 }
 
 /// The host copy of `this` was just made on a full card for being small: it
@@ -4252,6 +4275,17 @@ mod room_tests {
         assert!(!small_exempt(1025, 1024, 0, 4096));
         assert!(!small_exempt(1024, 1024, 3500, 4096));
         assert!(!small_exempt(0, 1024, 0, 4096));
+    }
+
+    /// A palette (1,024 texels of 4 bytes) is tiny at the usual 64 KB, a
+    /// 512x512 texture is not, and 0 turns it off.
+    #[test]
+    fn palettes_are_tiny() {
+        assert!(tiny(1024 * 4, 64 << 10));
+        assert!(tiny(64 << 10, 64 << 10));
+        assert!(!tiny(512 * 512, 64 << 10));
+        assert!(!tiny(0, 64 << 10));
+        assert!(!tiny(1024 * 4, 0));
     }
 }
 

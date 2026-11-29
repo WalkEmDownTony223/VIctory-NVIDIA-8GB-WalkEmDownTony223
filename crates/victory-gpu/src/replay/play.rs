@@ -1270,13 +1270,33 @@ impl Player {
                     }
                 }
                 if !sampler {
+                    // Which slots show a texture: a range leaves the others
+                    // (buffers a draw needs to run at all) as they are.
+                    let mut textures = vec![false; h.count as usize];
+                    for (first, n, s) in &h.runs {
+                        let dimension = u32::from_le_bytes([s.desc[4], s.desc[5], s.desc[6], s.desc[7]]);
+                        if s.kind == slot::SRV && s.described != 0 && dimension > 1 {
+                            for i in *first..first.saturating_add(*n).min(h.count) {
+                                textures[i as usize] = true;
+                            }
+                        }
+                    }
                     for pair in std::env::var("VICTORY_REPLAY_SLOT_AS").unwrap_or_default().split(',') {
+                        // `a=b`, or `a-z=b` for every slot of a range (to find
+                        // which of many a draw reads, by halves).
                         if let Some((a, b)) = pair.split_once('=')
-                            && let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>())
-                            && a < h.count
+                            && let Ok(b) = b.trim().parse::<u32>()
                             && b < h.count
                         {
-                            self.device.CopyDescriptorsSimple(1, at(a), at(b), kind);
+                            let (first, last) = a.split_once('-').unwrap_or((a, a));
+                            if let (Ok(first), Ok(last)) = (first.trim().parse::<u32>(), last.trim().parse::<u32>()) {
+                                let range = first != last;
+                                for a in first..last.saturating_add(1).min(h.count) {
+                                    if a != b && (!range || textures[a as usize]) {
+                                        self.device.CopyDescriptorsSimple(1, at(a), at(b), kind);
+                                    }
+                                }
+                            }
                         }
                     }
                 }

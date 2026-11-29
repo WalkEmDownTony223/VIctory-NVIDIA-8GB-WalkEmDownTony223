@@ -10,6 +10,9 @@
 //!   have moved them, while the neighbours' blocks there are found in each
 //!   other (a blip while the camera moves).
 //!
+//! `VICTORY_POP_WHILE=<file>`: frames are watched while that file exists,
+//! whatever the times say (looked at ten times a second).
+//!
 //! `VICTORY_POP_FOLDER=<folder>`: the three pictures around a frame with
 //! blips (at most 200 times) are saved there, 640 wide; with
 //! `VICTORY_POP_ALL=1` every frame's is.
@@ -46,8 +49,30 @@ fn asked() -> &'static [(f64, f64)] {
     ASKED.get_or_init(|| std::env::var("VICTORY_POP_WATCH").map(|v| parse(&v)).unwrap_or_default())
 }
 
+/// Whether the file of `VICTORY_POP_WHILE` is there.
+fn while_file() -> bool {
+    static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    static LOOKED: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+    let Some(file) = FILE.get_or_init(|| std::env::var_os("VICTORY_POP_WHILE").map(PathBuf::from)) else {
+        return false;
+    };
+    let now = crate::host::now_ms();
+    let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
+    match *looked {
+        Some((at, there)) if now.saturating_sub(at) < 100 => there,
+        _ => {
+            let there = file.exists();
+            *looked = Some((now, there));
+            there
+        }
+    }
+}
+
 /// Whether frames are watched now.
 pub(crate) fn on() -> bool {
+    if while_file() {
+        return true;
+    }
     let asked = asked();
     if asked.is_empty() {
         return false;
