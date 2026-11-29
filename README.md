@@ -5,13 +5,14 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 
 | At a glance (2026-11-28) | |
 |---|---|
-| Speed | **About 28 fps at 1080p** in a scripted walk through the opening, up from 3.5 |
-| Score | **65.8%** on [PortWatch VI's method](#score), self-assessed |
-| Picture | Much better, not right yet: a brown haze in some rooms, dark shadows, flickering shapes |
+| Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
+| Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
+| Picture | Much closer than at the start; shadows too dark, some grain and broken shapes left |
+| Stability | No failure in the last 10 test runs; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
-**Jump to:** [Score](#score) · [Results](#results) · [Known problems](#known-problems) · [Build and run](#build-and-run) ·
+**Jump to:** [Score](#score) · [Stability](#stability) · [Results](#results) · [Known problems](#known-problems) · [Build and run](#build-and-run) ·
 [Findings](docs/nvidia-findings.md) · [Credits](CREDITS.md)
 
 **This repository contains no game files, code or assets.** You need your own copy of the
@@ -22,9 +23,10 @@ README is kept at [docs/README-Belobug-AMD.md](docs/README-Belobug-AMD.md).
 
 ## Score
 
-**65.8%**, worked out with the scoring method of
-[PortWatch VI](https://portwatch-vi.xyz/#method) (its `scoring.js` as read on 2026-11-28).
-**This is our own assessment. PortWatch has not reviewed, listed or verified this fork.**
+**70.8%**, worked out with the scoring method of
+[PortWatch VI](https://portwatch-vi.xyz/#method) (its `assets/js/scoring.js` as read on
+2026-11-28). **This is our own assessment. PortWatch has not reviewed, listed or verified this
+fork.**
 
 On that scale a build is worth 50% once it is *Playable* (you control a character in the world,
 with the HUD working). Four tracks fill the other 50%:
@@ -33,16 +35,35 @@ with the HUD working). Four tracks fill the other 50%:
 |---|---|---|---|---|
 | Playable | | Character moved with keyboard and mouse in the world, HUD prompts shown | | 50.0 |
 | Story progress | 35% | Stuck in the opening: nothing past it has been tried | 0 | 0.0 |
-| Rendering | 25% | Lit, but major effects missing: no ray tracing, some broken shapes | 0.5 | 6.3 |
-| Performance | 20% | 28.6 fps on the [test machine](#test-machine), divided by 30 | 0.95 | 9.5 |
-| Stability | 20% | Unknown: only runs of a few minutes have been made | 0 | 0.0 |
-| **Total** | | | | **65.8** |
+| Rendering | 25% | Lit, but major effects missing: no ray tracing, shadows too dark | 0.5 | 6.3 |
+| Performance | 20% | 27.1 fps on the [test machine](#test-machine), divided by 30 | 0.90 | 9.0 |
+| Stability | 20% | Crashes sometimes ([why](#stability)) | 0.55 | 5.5 |
+| **Total** | | | | **70.8** |
 
 - Score = 50 + 50 x (0.35 x story + 0.25 x rendering + 0.20 x performance + 0.20 x stability).
-- The speed is the average of a two-minute scripted walk (cell, hallway, day room) on the
-  normal build with the usual settings. Busier places later in the game have not been measured.
-- Stability counts as nothing until long sessions have been tried. The recent short runs ended
-  without errors; some earlier ones with experimental settings froze or crashed.
+- The speed is the average of the busy stretches (over 3,000 draws) of an eight-minute run of
+  the normal build with `VICTORY_HAZE=0.15`. Busier places later in the game have not been
+  measured.
+- The score before this one was 65.8. It rose because stability is now rated; the speed figure
+  is a little lower than the 28.6 used then, measured a different way.
+
+## Stability
+
+Counted from the logs of the test runs made on 2026-11-28, most of them unattended walks
+through the opening:
+
+| | Runs | How they ended |
+|---|---|---|
+| All finished runs that day | 92, about 6.5 hours in all | 85 without a failure, 7 with one |
+| Failures | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
+| | 2 | graphics driver reset, from the first version of the haze setting (fixed) |
+| | 2 | freeze while loading, from a ported fix that has since been removed |
+| Since the last failure | 10, 50 minutes | no failure |
+
+- Rated **Crashes sometimes**, not higher: the longest single run was 16 minutes, so long
+  sessions are untried, and the code changed during the day.
+- Automated runs are ended by a script; the game window has not closed within 30 seconds of
+  being asked.
 
 ## Test machine
 
@@ -75,6 +96,7 @@ Series S profile, which renders below the output size and upscales.
 | 2026-11-28 code, settings of the day before, one run | 19.1 | 52 ms |
 | Scripted walk, later code, previous settings | 23.2 | 43 ms |
 | **Scripted walk, block fill, 4 MB blocks, fast writes (usual settings now)** | **28.6** | 35 ms |
+| Evening build with the later fixes, 8-minute run, `VICTORY_HAZE=0.15` | 27.1 | 37 ms |
 | 2026-11-28 code, 256 MB of buffer copies (better picture) | 5.5 | 181 ms |
 
 ### 1280x720 output
@@ -99,10 +121,13 @@ Series S profile, which renders below the output size and upscales.
 
 | Result | Change |
 |---|---|
-| Faster | View copies no longer wait on one global lock |
-| Faster | 8 GB memory work and settings, from another fork |
+| Much faster | View copies no longer wait on one global lock; 8 GB memory work and settings; shader writes kept on the card |
+| Most black and dark red surfaces gone in the tested places | Textures are packed into the empty space of the card's texture blocks |
 | Characters' mouths move | 16-bit buffer accesses keep their bits |
 | Speckled skin on arms gone | A character's skin textures are uploaded before the game combines them, with changed settings |
+| Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
+| More of the game's programs run on a 32-lane card | Shader fixes from other forks; 2 programs are still refused |
+| Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
 Details and settings: [NVIDIA.md](NVIDIA.md).
 
@@ -110,18 +135,15 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 
 | Problem | Notes |
 |---|---|
-| Black or dark red surfaces: faces, doors, tables, clothes | The 8 GB card runs out of room. Using the empty space inside texture blocks cured most of it in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
-| Multicolour speckled patches on some walls and objects | Seen before; cause not known |
-| Broken or stretched shapes that flicker | Hidden only by turning shortcuts off, at less than half the speed |
-| Brown haze in the day room, which footage of the game running natively does not show | Cause found; `VICTORY_HAZE` weakens it ([details](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
 | Shadows darker than the native game, clearest with the haze reduced | Indirect light is estimated, not traced; raising the estimate barely helps |
-| Wet or pink looking surfaces, dark blotches on clothes | Likely missing reflections; being tested |
-| Smeared or speckled characters in front of windows | A fix is being tested |
-| Blocky lighting | Cause not known |
-| Speckled dark patches on clothes in places | Cause not known |
-| The graphics driver reset with the first version of `VICTORY_HAZE` | Fixed on 2026-11-28; few runs since ([details](docs/nvidia-findings.md#the-driver-reset-with-the-first-version-and-the-fix)) |
+| No ray tracing | Left off |
+| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` weakens it; off unless set |
+| Grainy, speckled edges where shadows fall on clothes | Being traced |
+| Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
+| Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)) |
+| Speckled patches on some walls and objects, smeared characters in front of windows, wet-looking surfaces, blocky lighting | Seen in earlier builds; not rechecked one by one |
 | Two 64-lane compute programs are refused by the NVIDIA driver | Open |
-| A run can end while loading with "memory allocation failed" | The game needs about 21 GB; other programs left too little of the 32 GB PC |
+| A run can end while loading with "memory allocation failed" | The game needs about 21 GB; close other programs on a 32 GB PC |
 
 `VICTORY_VIEW_BYTES=1` drew black faces here and was much slower. Details of every run:
 [findings](docs/nvidia-findings.md).

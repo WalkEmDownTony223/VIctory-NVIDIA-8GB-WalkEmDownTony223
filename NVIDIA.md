@@ -75,6 +75,9 @@ VICTORY_WC_NO_BACK_MIN_KB=1024
 VICTORY_WIDE_BACK=1
 ```
 
+For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
+between 0 and 1).
+
 The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
 `_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.
 
