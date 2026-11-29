@@ -137,7 +137,7 @@ report counts them). `--no-merge` runs the copies as recorded.
 | `--until <list>:<command>` | nothing but barriers after that command |
 | `--dump <text>` | the DXIL of the pipelines named, in `shaders` |
 | `VICTORY_REPLAY_SLOTS=<slot>,...` | with `--flow`: these heap slots too, at each command listed (ones a shader picks from memory) |
-| `VICTORY_REPLAY_SLOT_AS=<a>=<b>,...` | heap slot `a` (or every slot of `a-z` that shows a texture) holds what slot `b` holds: does a missing or wrong view explain a pixel? |
+| `VICTORY_REPLAY_SLOT_AS=<a>=<b>,...` | heap slot `a` (or every slot of `a-z` that shows a texture) holds what slot `b` holds: does a missing or wrong view explain a pixel? `@<file>` reads the pairs from a file |
 
 A lost device names the step, and with `--breadcrumbs` the faulting address,
 the resources there (`res <id>`) and the command each unfinished list stopped

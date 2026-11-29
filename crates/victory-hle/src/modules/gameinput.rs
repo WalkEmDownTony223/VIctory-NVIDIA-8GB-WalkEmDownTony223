@@ -287,6 +287,10 @@ trait Source: Send {
     }
 }
 
+/// The mouse buttons' virtual keys, which scripted keys may name.
+const LEFT_BUTTON: u8 = 0x01;
+const RIGHT_BUTTON: u8 = 0x02;
+
 fn fallback(keys: &[KeyState]) -> PadState {
     fallback_for(keys, gta_kbm())
 }
@@ -305,8 +309,10 @@ fn fallback_for(keys: &[KeyState], gta: bool) -> PadState {
             .iter()
             .filter(|(vk, _)| on(*vk) != 0.0)
             .fold(0, |all, (_, bit)| all | bit),
-        left_trigger: if gta { 0.0 } else { on(b'Z') },
-        right_trigger: if gta { 0.0 } else { on(b'C') },
+        // The mouse's buttons are not among the keys read from the host
+        // ([`Source::mouse_pad`] reads them): here only scripted ones are.
+        left_trigger: if gta { on(RIGHT_BUTTON) } else { on(b'Z') },
+        right_trigger: if gta { on(LEFT_BUTTON) } else { on(b'C') },
         left_x: on(b'D') - on(b'A'),
         left_y: on(b'W') - on(b'S'),
         right_x: on(b'L') - on(b'J'),
@@ -1610,7 +1616,8 @@ mod host {
     /// with or without focus. A key is a
     /// letter, a digit, or `Enter`, `Esc`, `Tab`, `Back`, `Up`, `Down`,
     /// `Left`, `Right`, `Shift`, `Ctrl` (the left ones) or `Space` (the
-    /// stand-in pad's table maps them to buttons). For runs no one sits at.
+    /// stand-in pad's table maps them to buttons), or with `VICTORY_KBM_GTA`
+    /// `LMB` and `RMB` (the triggers). For runs no one sits at.
     /// An entry that begins with `+` (`+70-71.5:W`) counts from the world's
     /// first frame whatever `VICTORY_KEYS_FROM` says: keys that pass the
     /// menus count from the start, a route from the world, in one list.
@@ -1650,7 +1657,7 @@ mod host {
 
     /// A scripted key's virtual key: a letter, a digit, or `Enter`, `Esc`,
     /// `Tab`, `Back`, `Up`, `Down`, `Left`, `Right`, `Shift`, `Ctrl` (the
-    /// left ones) or `Space`.
+    /// left ones), `Space`, `LMB` or `RMB`.
     fn key_code(name: &str) -> Option<u8> {
         Some(match name.trim() {
             "Enter" => 0x0D,
@@ -1664,6 +1671,8 @@ mod host {
             "Shift" => 0xA0,
             "Ctrl" => 0xA2,
             "Space" => 0x20,
+            "LMB" => super::LEFT_BUTTON,
+            "RMB" => super::RIGHT_BUTTON,
             k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase(),
             _ => return None,
         })
@@ -1766,6 +1775,7 @@ mod host {
         assert_eq!(live_line("S 999", t).unwrap().hold, Duration::from_secs(60));
         assert_eq!(live_line("D x", t).unwrap().hold, Duration::from_millis(200));
         assert_eq!(live_line("Shift 3", t).unwrap().vk, 0xA0);
+        assert_eq!(live_line("RMB 3", t).unwrap().vk, 0x02);
         assert!(live_line("Nothing", t).is_none());
         assert!(live_line("", t).is_none());
     }
@@ -2296,6 +2306,12 @@ mod tests {
         assert_eq!(mapped.left_y, 1.0);
         assert_eq!(mapped.left_trigger, 0.0);
         assert_eq!(mapped.right_trigger, 0.0);
+
+        // A scripted mouse button is a trigger.
+        let aim = fallback_for(&[key(RIGHT_BUTTON)], true);
+        assert_eq!((aim.left_trigger, aim.right_trigger, aim.buttons), (1.0, 0.0, 0));
+        let shoot = fallback_for(&[key(LEFT_BUTTON)], true);
+        assert_eq!((shoot.left_trigger, shoot.right_trigger, shoot.buttons), (0.0, 1.0, 0));
 
         // Mouse pad merges cleanly into the stand-in pad.
         let (hub, host) = fake_with(true);

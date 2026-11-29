@@ -1281,7 +1281,15 @@ impl Player {
                             }
                         }
                     }
-                    for pair in std::env::var("VICTORY_REPLAY_SLOT_AS").unwrap_or_default().split(',') {
+                    let mut asked = std::env::var("VICTORY_REPLAY_SLOT_AS").unwrap_or_default();
+                    // `@<file>`: more pairs than a variable holds, from a file.
+                    if let Some(file) = asked.strip_prefix('@') {
+                        asked = std::fs::read_to_string(file).unwrap_or_else(|error| {
+                            tracing::warn!(%error, file, "VICTORY_REPLAY_SLOT_AS: the file was not read");
+                            String::new()
+                        });
+                    }
+                    for pair in asked.split([',', '\n']) {
                         // `a=b`, or `a-z=b` for every slot of a range (to find
                         // which of many a draw reads, by halves).
                         if let Some((a, b)) = pair.split_once('=')
