@@ -33,18 +33,28 @@ data and is not published):
   near black: darker than the native game.
 - Likely cause, not proven: without ray tracing the light probes hold the sky's light indoors.
 
-**`VICTORY_HAZE=<0 to 1>`** (new, off unless set) keeps that share of the gathered light.
-In test walks at `VICTORY_HAZE=0.15` the cell, the doorway and the hallway were drawn with
-clear air and colours close to the native footage. The day room itself has not been reached in a
-test walk with it yet: one walk ended early in a graphics driver reset (Windows event 153),
-another before the guard got there. A later walk reached the day room at 0.15 with the veil
-mostly gone, and another ended in the same driver reset.
+**`VICTORY_HAZE=<0 to 1>`** (off unless set) keeps that share of the gathered light. At
+`VICTORY_HAZE=0.15` the cell, the doorway, the hallway and the day room are drawn with the veil
+mostly gone and colours closer to the native footage. Its shadows stay darker than the native
+game's; raising the light stand-in (`VICTORY_AMBIENT` from 0.8 to 1.5) barely changed them.
 
-**Warning, and a correction:** an earlier version of this page said this PC had logged that
-reset before the setting existed. Those earlier entries came from the frame replay tool, not
-from the game. So far the reset has only been seen in game runs with `VICTORY_HAZE` set (2 of
-about 8), both as the first cutscene after the cell began. The setting is the main suspect; do
-not rely on it yet.
+### The driver reset with the first version, and the fix
+
+The first version of the setting changed the fog's image right after the lamps' light was added
+to the air. Two of about 8 walks with it ended in a graphics driver reset (Windows event 153) at
+the first cutscene after the cell. An earlier version of this page said the PC had logged that
+reset before the setting existed; those entries came from the frame replay tool, not the game.
+
+The cause was very likely writing to the image while it was no longer in a writable state:
+
+| Version | Where it acts | Result |
+|---|---|---|
+| First | after the lamps' light, whatever the image's state | 2 resets in about 8 walks |
+| Waiting for the game's barrier | never ran: this title changes states elsewhere | no effect |
+| First, skipped when not writable | the log showed it skipping in every walk | no reset in 3 walks, haze thinned only part of the time |
+| **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | haze thinned in every picture; no reset in 2 walks and an 8-minute run |
+
+These are few runs, so a rare reset cannot be ruled out yet.
 
 ## Fifteen later fixes (2026-11-28, evening)
 

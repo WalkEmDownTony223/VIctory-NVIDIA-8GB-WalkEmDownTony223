@@ -114,12 +114,12 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Multicolour speckled patches on some walls and objects | Seen before; cause not known |
 | Broken or stretched shapes that flicker | Hidden only by turning shortcuts off, at less than half the speed |
 | Brown haze in the day room, which footage of the game running natively does not show | Cause found; `VICTORY_HAZE` weakens it ([details](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
-| Shadows much darker than the native game under that haze | Indirect light is estimated, not traced |
+| Shadows darker than the native game, clearest with the haze reduced | Indirect light is estimated, not traced; raising the estimate barely helps |
 | Wet or pink looking surfaces, dark blotches on clothes | Likely missing reflections; being tested |
 | Smeared or speckled characters in front of windows | A fix is being tested |
 | Blocky lighting | Cause not known |
 | Speckled dark patches on clothes in places | Cause not known |
-| The graphics driver resets, ending the run (Windows event 153) | Seen only with `VICTORY_HAZE` set, so far; leave it unset ([details](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)) |
+| The graphics driver reset with the first version of `VICTORY_HAZE` | Fixed on 2026-11-28; few runs since ([details](docs/nvidia-findings.md#the-driver-reset-with-the-first-version-and-the-fix)) |
 | Two 64-lane compute programs are refused by the NVIDIA driver | Open |
 | A run can end while loading with "memory allocation failed" | The game needs about 21 GB; other programs left too little of the 32 GB PC |
 
