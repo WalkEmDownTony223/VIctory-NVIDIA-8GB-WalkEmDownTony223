@@ -146,7 +146,9 @@ Then set the variables in [NVIDIA.md](NVIDIA.md#settings-used) and start the tit
 .\target\release\victory.exe run "<your game folder>\<the title's .exe>" --execute --console series-s
 ```
 
-The first run draws little until its graphics pipelines have been made.
+The first run draws little until its graphics pipelines have been made. After updating, the
+first runs build them again for several minutes; if one ends with "memory allocation failed",
+set `VICTORY_PIPELINE_WORKERS=3` until they are done.
 
 ## Credits and licence
 

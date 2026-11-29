@@ -79,6 +79,19 @@ commit or open pull request number there, and from other forks:
 | [Pull request 1095](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1095) | bentsignal | the texture pass stops sooner on a full card |
 | [Pull request 800](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/800) | oVolkra | dropped draws named with the reason |
 | [Pull request 1098](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1098) | ballsimulation | scripted key times counted from when the world appears |
+| Commit 69e7e009 | xss3009 | water transmission tiles on 32-lane cards |
+| Commit 2b028ead | ballsimulation | four more 64-thread programs on 32-lane cards |
+| Commit e399f154 | compaccount1-coder | a lane mask held as a number keeps the console's lanes |
+| Commit dad477db | Kyle Soderlund | a texture lookup loop recognised by its shape |
+| Commit e99e1e1f | RVZO6 | a thread number asked for at the start of the program |
+| Commit 9b1cb458, a30a2281 | uiliannn (VItoriaBr a51c1ea, 18df163) | a restored lane mask; texture detail level of arrays |
+| Commit cfa18bfb | seabed-dev | small writable textures get host copies with their views |
+| Commit 906f6565, bfb37497 | CristianCiubancan | vertex data read past the end of a 4 MiB window |
+| Commit 71add4c9 | CristianCiubancan | small neighbouring textures no longer blank each other |
+| Commit 9eb44fa6 | Victorywillbeours222 | shared memory of the face programs |
+| Commit a45bea7d | JoeY54 | the light stand-in reads depth in a valid state |
+| Commit 3e803d88 | Wiktorxd-1 | invalid numbers removed from the light stand-in channel by channel |
+| Commit 759f05c1 | wike1701, from fxceless/victory-fork a918163 | shared memory set up before a barrier |
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

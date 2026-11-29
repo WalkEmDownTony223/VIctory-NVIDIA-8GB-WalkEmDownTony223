@@ -25,6 +25,7 @@ Test machine and frame rates: [README](README.md#results).
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
 | Key times counted from when the world appears; keys read from a file while running (2026-11-28) | ported and original | test runs that follow the screenshots |
+| Fifteen later fixes from the same fork: stale and missing textures, vertex data cut at a window's end, 32-lane shader programs, the light stand-in (2026-11-28) | ported | tests pass; no new fault seen; no particular fault shown to be cured |
 
 ## Settings used
 

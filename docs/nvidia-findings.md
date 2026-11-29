@@ -46,6 +46,23 @@ from the game. So far the reset has only been seen in game runs with `VICTORY_HA
 about 8), both as the first cutscene after the cell began. The setting is the main suspect; do
 not rely on it yet.
 
+## Fifteen later fixes (2026-11-28, evening)
+
+Ported from the main branch of trustno1-coder/VIctory-NVIDIA at `d4b5d517`
+([CREDITS](../CREDITS.md#added-after-the-first-version)). What their authors say they cure,
+**not confirmed here**: black far buildings, stretched slabs on vehicles, a repeating ground
+texture by water, faces drawn as eyes and teeth only, and several 32-lane shader faults.
+
+- Tests: 329 shader tests pass with the same 3 old failures; graphics, system and format tests
+  pass; the same 198 of 25,787 shaders do not translate.
+- A walk with the usual settings (no `VICTORY_HAZE`) went from the cell to the day room with
+  no crash and no new fault seen, mostly at 26-31 fps.
+- **Left out:** a sixteenth (a dispatch waits for its compute pipeline until it is made) froze
+  the game while loading after the shader update, until the title's own freeze detector ended
+  it: pipelines take seconds each here at first.
+- After such an update the game builds its pipelines for about ten minutes, and two runs ran
+  out of memory meanwhile. With `VICTORY_PIPELINE_WORKERS=3` they finished.
+
 ## Newer fixes from other forks (2026-11-28)
 
 Six more pull requests of trustno1-coder/VIctory-NVIDIA were ported
