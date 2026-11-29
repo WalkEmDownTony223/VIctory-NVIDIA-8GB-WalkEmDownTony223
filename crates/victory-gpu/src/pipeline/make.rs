@@ -43,6 +43,9 @@ pub(crate) struct Pending {
     used: AtomicBool,
     /// A pass over the screen ([`GraphicsState::screen_pass`]).
     screen: bool,
+    /// A dispatch waited for it to its limit ([`compute_limit`]) and gave up:
+    /// no later one waits that long again.
+    overdue: AtomicBool,
 }
 
 // SAFETY: D3D12 objects are free-threaded; the graphics state (whose input
@@ -68,6 +71,7 @@ impl Pending {
             made: OnceLock::new(),
             key: key.finalize().to_hex()[..32].to_owned(),
             used: AtomicBool::new(false),
+            overdue: AtomicBool::new(false),
         }
     }
 
@@ -439,10 +443,129 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         super::library::note_used(&p.key);
     }
     if p.made.get().is_none() {
+        let frame = crate::frame::current();
         start(p, REQUESTED);
-        wait(p, crate::frame::current());
+        if p.graphics.is_none() && compute_waits() && !p.overdue.load(Ordering::Relaxed) && compute_room(frame) {
+            // Made now, or waited for while a worker makes it.
+            let began = Instant::now();
+            if !make_within(p, compute_limit(compute_spent_on(frame))) && !p.overdue.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    ms = began.elapsed().as_millis() as u64,
+                    shaders = ?p.shaders,
+                    "a compute pipeline took too long to wait for: its dispatches are dropped until it is made"
+                );
+            }
+            compute_spent(frame, began.elapsed());
+        } else {
+            wait(p, frame);
+        }
     }
     p.made.get()?.as_ref()
+}
+
+/// Whether a dispatch waits for its compute pipeline until it is made,
+/// whatever the frame's budget ([`wait_budget`]); a draw still waits within
+/// the budget and is dropped while its pipeline is not there.
+///
+/// A dropped draw is drawn again in the next frame. A dropped dispatch may
+/// not be: the title runs some compute passes once, when a scene changes
+/// (a buffer reset or cleared), and what they leave is read for as long as
+/// the scene lasts. In the prison corridor a compute program met for the
+/// first time took 4.4 s to make on a 16 GB machine; its one dispatch was
+/// dropped after the half second of budget, and the windows of the room
+/// before stayed blended over the whole picture for minutes (run 195).
+/// A wait of seconds once (the pipeline library has it on the next run)
+/// against a picture wrong until the scene ends.
+/// On by default; `VICTORY_PIPELINE_COMPUTE_WAIT=0`: within the budget, as
+/// before.
+fn compute_waits_most() -> Duration {
+    static MOST: OnceLock<Duration> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        let ms = std::env::var("VICTORY_PIPELINE_COMPUTE_WAIT_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(3000);
+        Duration::from_millis(ms)
+    })
+}
+
+/// The frame [`compute_spent`] counts for, and what its dispatches waited
+/// for their compute pipelines so far.
+static COMPUTE_SPENT: Mutex<(u64, Duration)> = Mutex::new((u64::MAX, Duration::ZERO));
+
+/// Whether a dispatch of `frame` may still wait for its compute pipeline
+/// until it is made: a frame waits at most [`compute_waits_most`] for all of
+/// them together (`VICTORY_PIPELINE_COMPUTE_WAIT_MS`, 3000), then within the
+/// ordinary budget. On a first run, with nothing in the pipeline library,
+/// one frame of the prologue met dozens of compute programs and made them
+/// one after the other for over 30 s; the title's own watchdog ends the game
+/// when its frames stop that long (the access violation at
+/// `+0x23cf683`, #1031, #1428).
+fn compute_room(frame: u64) -> bool {
+    let mut spent = COMPUTE_SPENT.lock().unwrap_or_else(|e| e.into_inner());
+    if spent.0 != frame {
+        *spent = (frame, Duration::ZERO);
+    }
+    spent.1 < compute_waits_most()
+}
+
+/// The longest dispatches of one frame wait for compute pipelines, one that
+/// has begun included: the title's watchdog ends the game after 30 s without
+/// a frame, and a pass over the screen may take 10 of them
+/// ([`screen_budget`]). A shadow program in its exact 32-lane form
+/// ([`victory_shader::fold`]) takes the NVIDIA driver 40 s to compile.
+const COMPUTE_WAIT_LIMIT: Duration = Duration::from_secs(12);
+
+/// How much longer a dispatch may wait in a frame whose dispatches waited
+/// `spent` already.
+fn compute_limit(spent: Duration) -> Duration {
+    COMPUTE_WAIT_LIMIT.saturating_sub(spent)
+}
+
+/// What the dispatches of `frame` waited for their compute pipelines so far.
+fn compute_spent_on(frame: u64) -> Duration {
+    let spent = COMPUTE_SPENT.lock().unwrap_or_else(|e| e.into_inner());
+    if spent.0 == frame { spent.1 } else { Duration::ZERO }
+}
+
+/// Makes `p` on a thread of its own (a worker may be at it already, at the
+/// lowest priority) and waits `most` for it at the longest; whether it is
+/// made. (On the caller's thread the wait could not end before the compiler
+/// did.)
+fn make_within(p: &Arc<Pending>, most: Duration) -> bool {
+    if p.made.get().is_some() {
+        return true;
+    }
+    let made = p.clone();
+    let spawned = std::thread::Builder::new().name("victory-pipeline-waited".into()).spawn(move || made.make());
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "no thread for a waited pipeline: left to the workers");
+    }
+    let started = Instant::now();
+    let (lock, done) = &DONE;
+    let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    while p.made.get().is_none() {
+        let rest = most.saturating_sub(started.elapsed());
+        if rest.is_zero() {
+            return false;
+        }
+        held = done.wait_timeout(held, rest).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    true
+}
+
+/// `took` was waited by a dispatch of `frame` for its compute pipeline.
+fn compute_spent(frame: u64, took: Duration) {
+    let mut spent = COMPUTE_SPENT.lock().unwrap_or_else(|e| e.into_inner());
+    if spent.0 != frame {
+        *spent = (frame, Duration::ZERO);
+    }
+    spent.1 += took;
+    if spent.1 >= compute_waits_most() && spent.1 - took < compute_waits_most() {
+        tracing::info!(frame, waited_ms = spent.1.as_millis() as u64, "compute pipelines: this frame waited its most for them; the rest are made by the workers");
+    }
+}
+
+fn compute_waits() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_COMPUTE_WAIT").is_none_or(|v| v != "0"))
 }
 
 /// Makes `p` on this thread if it is not made yet (waiting for a worker
@@ -782,6 +905,17 @@ mod tests {
         assert_eq!(worker_count(Some(20), 24), 20);
     }
 
+    /// A frame's compute waits, one under way included, end well below the
+    /// title's 30 s watchdog; a pipeline made in time is reported made.
+    #[test]
+    fn compute_waits_end_below_the_titles_watchdog() {
+        assert_eq!(compute_limit(Duration::ZERO), COMPUTE_WAIT_LIMIT);
+        assert!(compute_limit(Duration::ZERO) + Duration::from_secs(10) < Duration::from_secs(30));
+        assert_eq!(compute_limit(Duration::from_secs(60)), Duration::ZERO);
+        let q = Arc::new(Pending::new(Vec::new(), None));
+        assert!(make_within(&q, Duration::from_secs(10)));
+    }
+
     /// A first use queues the pipeline and, within the budget, gets the
     /// worker's answer (here: no host pipeline for no shaders).
     #[test]
@@ -817,7 +951,15 @@ mod tests {
         let p = Arc::new(p);
 
         assert!(!super::super::library::wanted_early(&p.key));
-        assert!(ready(&p).is_none());
+        let r = ready(&p);
+        if compute_waits() {
+            // A compute pipeline is waited for (#243,
+            // `VICTORY_PIPELINE_COMPUTE_WAIT`, on by default): nothing waits
+            // for the next launch.
+            assert!(p.made.get().is_some());
+            return;
+        }
+        assert!(r.is_none());
         assert!(p.made.get().is_none());
         assert!(super::super::library::wanted_early(&p.key));
     }

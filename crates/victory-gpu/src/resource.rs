@@ -1676,14 +1676,25 @@ fn made_with_view(desc: &ResourceDesc, most: u64) -> bool {
     let Some((bytes, block)) = element(desc.format) else {
         return false;
     };
-    let first = desc.width.div_ceil(block)
-        * u64::from(desc.height).div_ceil(block)
-        * bytes
-        * u64::from(desc.depth_or_array_size.max(1))
-        * u64::from(desc.sample_count.max(1));
-    // (All levels are a third more than the first.)
-    let all = if desc.mip_levels == 1 { first } else { first + first / 3 };
-    all <= most
+    let mips = mip_count(desc);
+    if mips > u64::BITS {
+        return false;
+    }
+    let (width, height) = (desc.width, u64::from(desc.height));
+    let layers = u64::from(desc.depth_or_array_size.max(1));
+    let samples = u64::from(desc.sample_count.max(1));
+    let mut remaining = most;
+    for mip in 0..mips {
+        let depth = if desc.dimension == TEXTURE_3D { (layers >> mip).max(1) } else { layers };
+        let size = (width >> mip).max(1).div_ceil(block)
+            .saturating_mul((height >> mip).max(1).div_ceil(block))
+            .saturating_mul(bytes)
+            .saturating_mul(depth)
+            .saturating_mul(samples);
+        let Some(after) = remaining.checked_sub(size) else { return false };
+        remaining = after;
+    }
+    true
 }
 
 /// Whether texture `this` gets its host copy when a view of it is written
@@ -1696,8 +1707,8 @@ pub(crate) fn made_with_its_view(this: This) -> bool {
         std::env::var("VICTORY_UNORDERED_NOW_KB")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(1024)
-            << 10
+            .and_then(|kb| kb.checked_mul(1024))
+            .unwrap_or(1 << 20)
     });
     !this.is_null() && most > 0 && made_with_view(&resource(this).desc, most)
 }
@@ -3194,7 +3205,33 @@ fn fits_a_block(desc: &ResourceDesc) -> bool {
         2
     };
     FULL_CARD_ASKED[why].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if why == 1 {
+        said_too_large(desc, bytes);
+    }
     fits
+}
+
+/// Says each shape of texture too large for any block once (the first 40):
+/// what a full card turns away for good.
+#[cfg(windows)]
+fn said_too_large(desc: &ResourceDesc, bytes: u64) {
+    type Shape = (u64, u32, u16, u16, u32);
+    static SAID: std::sync::Mutex<Option<std::collections::HashSet<Shape>>> = std::sync::Mutex::new(None);
+    let shape = (desc.width, desc.height, desc.depth_or_array_size, desc.mip_levels, desc.format);
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    let said = said.get_or_insert_with(Default::default);
+    if said.len() < 40 && said.insert(shape) {
+        tracing::info!(
+            width = shape.0,
+            height = shape.1,
+            layers = shape.2,
+            levels = shape.3,
+            format = shape.4,
+            bytes_read = bytes,
+            largest_piece = crate::pool::largest_piece(),
+            "a texture too large for a block, asked for on the full card"
+        );
+    }
 }
 
 /// Textures asked for on a full card with `VICTORY_BLOCK_FILL=1`, for the
@@ -4328,7 +4365,7 @@ mod tests {
         let page_table = with(texture(256, 256, 57, 6), 0x4);
         assert!(made_with_view(&page_table, MIB));
         assert!(!made_with_view(&page_table, 0));
-        // 256 x 256 x 2 bytes and a third: over 170 KiB, under 175.
+        // The six levels of a 256 x 256 R16 texture take 174,720 bytes.
         assert!(!made_with_view(&page_table, 170 << 10));
         assert!(made_with_view(&page_table, 175 << 10));
         // Named by the lists that bind them: target, depth, target with unordered access.
@@ -4343,6 +4380,10 @@ mod tests {
         // Block-compressed: by blocks (1024x1024 BC1 is 512 KiB).
         assert!(made_with_view(&with(texture(1024, 1024, 71, 1), 0x4), 512 << 10));
         assert!(!made_with_view(&with(texture(1024, 1024, 71, 1), 0x4), (512 << 10) - 1));
+        // With a one-texel height, successive levels halve in size.
+        let thin = with(texture(8192, 1, 57, 14), 0x4);
+        assert!(!made_with_view(&thin, 24 << 10));
+        assert!(made_with_view(&thin, 32 << 10));
     }
 
     fn texture(width: u64, height: u32, format: u32, mips: u16) -> ResourceDesc {

@@ -864,6 +864,8 @@ impl Written {
                 at.cast::<u64>().write_unaligned(value);
             }
         }
+        // A fence's value: the events waiting for it are set.
+        crate::fence::written(at as usize, bytes);
     }
 }
 

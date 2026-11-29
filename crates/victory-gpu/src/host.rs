@@ -1133,6 +1133,17 @@ impl Host {
     }
 }
 
+/// The PCI vendor of the adapter the host device is made on (the first
+/// DXGI enumerates, as `D3D12CreateDevice` takes without one), if any.
+pub(crate) fn default_adapter_vendor() -> Option<u32> {
+    // SAFETY: plain DXGI adapter queries.
+    unsafe {
+        let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        let adapter: IDXGIAdapter1 = factory.EnumAdapters1(0).ok()?;
+        adapter.GetDesc1().ok().map(|d| d.VendorId)
+    }
+}
+
 /// DXGI may return hardware for `EnumWarpAdapter` (notably under Proton).
 /// Reject it before creating a device in diagnostics' software-only mode.
 pub(crate) fn warp_adapter() -> windows::core::Result<IDXGIAdapter> {
@@ -3942,7 +3953,7 @@ pub(crate) mod awake;
 mod card_steps;
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub(crate) mod indirects;
-mod panel;
+pub(crate) mod panel;
 mod place;
 pub(crate) mod rec;
 mod send;
@@ -9974,10 +9985,17 @@ impl Host {
                 crate::capture::probe(&self.device, list, texture)
             };
             #[cfg(feature = "diagnostics")]
-            let watched = if composed {
-                None
-            } else {
+            let watched = if !composed {
                 crate::popwatch::take(&self.device, list, texture)
+            } else if crate::popwatch::on() {
+                // The picture shown, both planes together.
+                let (to, from) = (D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                list.ResourceBarrier(&[transition(&back, to, from)]);
+                let taken = crate::popwatch::take(&self.device, list, &back);
+                list.ResourceBarrier(&[transition(&back, from, to)]);
+                taken
+            } else {
+                None
             };
             p.panel.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]

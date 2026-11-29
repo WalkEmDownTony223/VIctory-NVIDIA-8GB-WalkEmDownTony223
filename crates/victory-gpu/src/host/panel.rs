@@ -64,6 +64,33 @@ fn shown() -> &'static AtomicBool {
     SHOWN.get_or_init(|| AtomicBool::new(asked()))
 }
 
+/// The box as it was painted last, for [`stamp`].
+#[cfg(feature = "diagnostics")]
+static LATEST: std::sync::Mutex<Option<Vec<[u8; 3]>>> = std::sync::Mutex::new(None);
+
+/// Puts the box, if it is on the picture, into a saved frame's 8-bit rows
+/// (`pitch` bytes apart): a frame is read back before the box is drawn, and
+/// is stamped here on the processor, with the card left alone.
+#[cfg(feature = "diagnostics")]
+pub(crate) fn stamp(rows: &mut [u8], width: u32, height: u32, pitch: usize, bgra: bool) {
+    if !shown().load(Ordering::Relaxed) {
+        return;
+    }
+    let latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rgb) = latest.as_ref() else { return };
+    let s = scale(height);
+    let (w, h) = size(s);
+    for y in 0..h.min(height) {
+        for x in 0..w.min(width) {
+            let [r, g, b] = rgb[((y / s) * BASE_W + x / s) as usize];
+            let at = y as usize * pitch + x as usize * 4;
+            if let Some(pixel) = rows.get_mut(at..at + 3) {
+                pixel.copy_from_slice(&if bgra { [b, g, r] } else { [r, g, b] });
+            }
+        }
+    }
+}
+
 /// F3 was pressed since the last call, with one of our windows in front.
 fn pressed() -> bool {
     static DOWN: AtomicBool = AtomicBool::new(false);
@@ -707,7 +734,12 @@ impl Buffers {
     }
 
     fn write(&mut self, snap: &Snapshot) {
-        let picture = paint_hud(snap).pack(self.scale, self.format, self.pitch as usize);
+        let canvas = paint_hud(snap);
+        #[cfg(feature = "diagnostics")]
+        {
+            *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(canvas.rgb.clone());
+        }
+        let picture = canvas.pack(self.scale, self.format, self.pitch as usize);
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };

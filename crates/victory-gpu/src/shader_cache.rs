@@ -78,6 +78,31 @@ pub fn stale_counts() -> (u64, u64, u64) {
     (STALE.load(Ordering::Relaxed), REFRESHED.load(Ordering::Relaxed), CHANGED.load(Ordering::Relaxed))
 }
 
+/// Tells the translator, once, what the host's shader compiler needs, and
+/// returns it: whether atomic subtractions on group memory are written as
+/// compare-exchange loops ([`victory_shader::emit::atomic_sub_loops`]),
+/// which NVIDIA's compiler needs (it refuses such a pipeline as out of
+/// memory: weatherParticle `CS_BeginUpdate`, compute `7f61193d2c0e5f22`).
+/// Decided by the vendor of the adapter the host device is made on;
+/// `VICTORY_ATOMIC_SUB_LOOP=1` or `=0` says otherwise. Called before
+/// anything is translated or a cache keyed (Marvisak/VIctory#3619).
+pub fn host_settings() -> bool {
+    static SET: OnceLock<bool> = OnceLock::new();
+    *SET.get_or_init(|| {
+        const NVIDIA: u32 = 0x10DE;
+        let on = match std::env::var("VICTORY_ATOMIC_SUB_LOOP").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => crate::host::default_adapter_vendor() == Some(NVIDIA),
+        };
+        victory_shader::emit::set_atomic_sub_loops(on);
+        if on {
+            tracing::info!("atomic subtractions on group memory are compare-exchange loops");
+        }
+        on
+    })
+}
+
 /// What identifies a translation beside its container: the translator's
 /// version (or with `VICTORY_SHADER_KEY=source` its sources), the form of
 /// entries, the settings it runs with, and what it was told of the host.
@@ -87,6 +112,7 @@ fn build() -> [u8; 32] {
     // The view heap's null slot differs by host GPU: a translation cached
     // without the clamp must not be served (`host_settings` below).
     crate::descriptor::host::probe_view_limit();
+    let sub_loops = host_settings();
     static FIXED: OnceLock<Vec<u8>> = OnceLock::new();
     let fixed = FIXED.get_or_init(|| {
         let limit = victory_shader::emit::loop_limit();
@@ -103,6 +129,9 @@ fn build() -> [u8; 32] {
         };
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         bytes.extend_from_slice(&limit.to_le_bytes());
+        // Whether atomic subtractions on group memory are loops ([`host_settings`]).
+        bytes.extend_from_slice(b"atomic_sub_loops=");
+        bytes.push(u8::from(sub_loops));
         // Which group barriers wait is part of the translation too.
         bytes.push(victory_shader::emit::group_sync());
         // So are the switches that pick the form of a wave64 program:
@@ -115,6 +144,9 @@ fn build() -> [u8; 32] {
             "VICTORY_WAVE_OWN_BITS",
             "VICTORY_WAVE_LOCAL",
             "VICTORY_LDS_FLAGS",
+            "VICTORY_WAVE_FOLDED",
+            "VICTORY_WAVE_FOLDED_ONLY",
+            "VICTORY_WAVE_FOLDED_SKIP",
             "VICTORY_F16_NEAREST",
             "VICTORY_HELPER_OWN",
             "VICTORY_FIRSTLANE_OWN",
@@ -123,6 +155,7 @@ fn build() -> [u8; 32] {
             "VICTORY_MESH_OUTPUT_STRICT",
             "VICTORY_BVH_FENCES",
             "VICTORY_BVH_BOUNDS",
+            "VICTORY_QUAD_DIVERGENT",
             "VICTORY_THREAD_TICKET",
             "VICTORY_LDS_LOOP_ATOMICS",
             "VICTORY_LDS_BOUNDS",

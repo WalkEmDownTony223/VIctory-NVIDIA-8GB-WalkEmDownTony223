@@ -2611,7 +2611,7 @@ impl HostHeap {
             // (As `mirror`.)
             let stale = self.note_buffer(index, Some(&view), true);
             let old = view_at(shown as u32, (shown >> 32) as u32);
-            let kept = old.is_some_and(|old| kept_meanwhile(&old, &view));
+            let kept = old.is_some_and(|old| kept_meanwhile(&old, &view, (shown, key)));
             if shown == 0 || !kept {
                 #[cfg(feature = "diagnostics")]
                 note_before(index, shown, "neutral");
@@ -3650,7 +3650,7 @@ impl HostHeap {
                 // ([`keep_shown`]): black, then grey for a frame or two is
                 // what popped.
                 if is_texture_view(&old) {
-                    let kept = kept_meanwhile(&old, &view);
+                    let kept = kept_meanwhile(&old, &view, (shown, key));
                     rewritten(kin, kept);
                     if kept {
                         drop(held);
@@ -3678,7 +3678,7 @@ impl HostHeap {
                     return Some(view);
                 }
                 let old = view_at(shown as u32, (shown >> 32) as u32);
-                let kept = old.is_some_and(|old| kept_meanwhile(&old, &view));
+                let kept = old.is_some_and(|old| kept_meanwhile(&old, &view, (shown, key)));
                 if shown == 0 || !kept {
                     #[cfg(feature = "diagnostics")]
                     note_before(index, shown, "neutral, new texture");
@@ -5223,14 +5223,50 @@ fn keep_checked() -> bool {
 }
 
 /// Whether `old` stays in a slot rewritten with `new` until `new`'s upload
-/// runs ([`keep_shown`], [`keep_checked`]); only the same texture while the
-/// card has no room.
-fn kept_meanwhile(old: &View, new: &View) -> bool {
-    match kin(old, new) {
+/// runs ([`keep_shown`], [`keep_checked`]). While the card has no room: the
+/// same texture, and for [`keep_frames`] frames a moved or resized one;
+/// after that the slot is blank until the new view is there. `pair`: the
+/// records the slot shows and is given.
+///
+/// The title moves its textures about as it streams, and an 8 GB card is full
+/// from the first world frame: blanked at once, a table, a poster or a
+/// character's shirt drew black for a frame while the new copy was made.
+fn kept_meanwhile(old: &View, new: &View, pair: (u64, u64)) -> bool {
+    let kin = kin(old, new);
+    match kin {
         Kin::Same => true,
         Kin::Moved if keep_checked() => crate::resource::room_lately() && moved_whole(old, new),
-        kin => crate::resource::room_lately() && kin.kept(keep_shown()),
+        kin => {
+            kin.kept(keep_shown())
+                && (crate::resource::room_lately() || in_first_frames(pair, crate::frame::current(), keep_frames()))
+        }
     }
+}
+
+/// For how many frames a slot goes on showing the texture it shows when it is
+/// given a moved or resized one and the card has no room
+/// (`VICTORY_KEEP_FRAMES`, 2; 0: not at all, as before). The old texture may
+/// be another than the new one: no longer than it takes to make the new.
+fn keep_frames() -> u64 {
+    static FRAMES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *FRAMES.get_or_init(|| std::env::var("VICTORY_KEEP_FRAMES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2))
+}
+
+/// Whether `frame` is among the `frames` frames that begin with the one the
+/// slot change `pair` was first asked about in.
+fn in_first_frames(pair: (u64, u64), frame: u64, frames: u64) -> bool {
+    static FIRST: Mutex<Option<std::collections::HashMap<(u64, u64), u64>>> = Mutex::new(None);
+    if frames == 0 {
+        return false;
+    }
+    let mut first = FIRST.lock().unwrap_or_else(|e| e.into_inner());
+    let first = first.get_or_insert_with(Default::default);
+    // (A record's number comes back with another generation, so an old pair
+    // does not; the ones past their frames are dropped now and then.)
+    if first.len() >= 1 << 16 {
+        first.retain(|_, &mut since| frame.saturating_sub(since) < frames);
+    }
+    frame.saturating_sub(*first.entry(pair).or_insert(frame)) < frames
 }
 
 /// Whether the memories of two placed texture views of one description begin
@@ -5743,6 +5779,19 @@ mod tests {
         assert!(!same_ends(base(0), base(7), len, read));
         assert!(!same_ends(0, base(1), len, read));
         assert!(same_ends(base(0), base(1), 6000, read));
+    }
+
+    /// A slot change keeps the old texture for so many frames from the first
+    /// one it was asked about in, and not again after.
+    #[test]
+    fn a_slot_change_is_given_its_first_frames_only() {
+        let pair = (u64::MAX - 1, u64::MAX - 2);
+        assert!(!in_first_frames(pair, 10, 0));
+        assert!(in_first_frames(pair, 10, 2));
+        assert!(in_first_frames(pair, 11, 2));
+        assert!(!in_first_frames(pair, 12, 2));
+        assert!(!in_first_frames(pair, 40, 2));
+        assert!(in_first_frames((pair.1, pair.0), 40, 2));
     }
 
     /// 2D textures and arrays have a neutral stand-in, others a null view.
