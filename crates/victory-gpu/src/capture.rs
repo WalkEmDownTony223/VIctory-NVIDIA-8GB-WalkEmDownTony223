@@ -156,8 +156,7 @@ pub(crate) fn wanted(n: u64) -> bool {
 }
 
 /// `VICTORY_CAPTURE_EVERY_S=<seconds>`: a frame is saved that often too, for
-/// runs no one watches. The answer for a frame stays the same however often it
-/// is asked.
+/// runs no one watches.
 fn timed(n: u64) -> bool {
     static EVERY: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
     let Some(every) = *EVERY.get_or_init(|| {
@@ -166,16 +165,32 @@ fn timed(n: u64) -> bool {
     }) else {
         return false;
     };
-    // The frame chosen last and when; none yet at the first frame asked.
-    static LAST: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    match *last {
-        Some((frame, _)) if frame == n => true,
-        Some((_, at)) if at.elapsed() < every => false,
-        _ => {
-            *last = Some((n, std::time::Instant::now()));
-            true
+    static TIMED: std::sync::Mutex<Timed> = std::sync::Mutex::new(Timed { asked: None, chosen: None });
+    TIMED.lock().unwrap_or_else(|e| e.into_inner()).due(n, every, std::time::Instant::now())
+}
+
+/// The timed frames: the frame asked about last with its answer, and when a
+/// frame was last chosen.
+struct Timed {
+    asked: Option<(u64, bool)>,
+    chosen: Option<std::time::Instant>,
+}
+
+impl Timed {
+    /// Whether frame `n`, asked about at `now`, is saved. The answer for a
+    /// frame stays the same however often it is asked, `false` too.
+    fn due(&mut self, n: u64, every: std::time::Duration, now: std::time::Instant) -> bool {
+        if let Some((frame, answer)) = self.asked
+            && frame == n
+        {
+            return answer;
         }
+        let due = self.chosen.is_none_or(|at| now.duration_since(at) >= every);
+        if due {
+            self.chosen = Some(now);
+        }
+        self.asked = Some((n, due));
+        due
     }
 }
 
@@ -891,6 +906,20 @@ pub(crate) fn recent_levels() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// A frame not chosen stays so, though the interval runs out before it
+    /// is asked about again.
+    #[test]
+    fn a_timed_frames_answer_does_not_change() {
+        let (start, s) = (std::time::Instant::now(), std::time::Duration::from_secs);
+        let mut timed = super::Timed { asked: None, chosen: None };
+        assert!(timed.due(1, s(3), start));
+        assert!(timed.due(1, s(3), start + s(4)));
+        assert!(!timed.due(2, s(3), start + s(2)));
+        assert!(!timed.due(2, s(3), start + s(4)));
+        assert!(timed.due(3, s(3), start + s(4)));
+        assert!(!timed.due(4, s(3), start + s(6)));
+    }
+
     #[test]
     fn crc_matches_the_png_check_value() {
         assert_eq!(super::crc32(b"IEND"), 0xae42_6082);

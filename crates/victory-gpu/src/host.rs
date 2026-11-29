@@ -9843,8 +9843,14 @@ impl Host {
             // Sent ahead ([`late_free_present`]) unless the frame is to be
             // read back at once (a saved or listed frame): then a list of
             // its own, one whose last flight has finished or a new one.
+            // Asked once: asked again, the answer can differ (the world
+            // starts on another thread), and a read-back recorded in a list
+            // sent ahead is saved and freed before the card has written it:
+            // a black picture, then a page fault.
             #[cfg(feature = "diagnostics")]
-            let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
+            let save_now = crate::capture::wanted(frame);
+            #[cfg(feature = "diagnostics")]
+            let read_now = save_now || crate::capture::listed(frame);
             #[cfg(not(feature = "diagnostics"))]
             let read_now = false;
             let slot = if late_free_present() && !read_now {
@@ -9937,7 +9943,7 @@ impl Host {
                 list.CopyResource(&back, texture);
             }
             #[cfg(feature = "diagnostics")]
-            let capture = crate::capture::wanted(frame)
+            let capture = save_now
                 .then(|| {
                     if composed {
                         list.ResourceBarrier(&[transition(
@@ -9957,6 +9963,10 @@ impl Host {
                     }
                 })
                 .flatten();
+            #[cfg(feature = "diagnostics")]
+            if let Some((buffer, _)) = &capture {
+                copy.keep(buffer);
+            }
             #[cfg(feature = "diagnostics")]
             let probe = if slot.is_some() || composed {
                 None
