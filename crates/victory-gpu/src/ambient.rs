@@ -68,6 +68,9 @@ pub(crate) enum Role {
     /// Gathers the fog along each view ray at half size (`CS_Gather_Classified`,
     /// one program a kind of tile): what [`thin_haze`] takes a share of.
     Gather,
+    /// First reads what was gathered (`CS_ReconstructRaymarch...`): the
+    /// share is taken just before it.
+    Reconstruct,
 }
 
 /// The program's part in this, by its name in the container.
@@ -83,6 +86,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Miss)
     } else if has(b"CS_Gather_Classified") {
         Some(Role::Gather)
+    } else if has(b"CS_ReconstructRaymarch") {
+        Some(Role::Reconstruct)
     } else {
         None
     }
@@ -126,7 +131,7 @@ pub(crate) fn haze_on() -> bool {
 }
 
 /// Takes [`haze`]'s share of the fog's light in `image`, in `list` with the
-/// view heap set and the image still writable; once a frame, after the
+/// view heap set and the image in unordered access; once a frame, after the
 /// gathering and before the title reads it. Replaces the list's compute root
 /// signature and pipeline; false if it recorded nothing.
 pub(crate) fn thin_haze(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, size: [u32; 2]) -> bool {
@@ -856,7 +861,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     }
     // Counted per role: the first roles of a frame would use up one shared
     // count before the later ones ran.
-    static SAID: Mutex<[u32; 5]> = Mutex::new([0; 5]);
+    static SAID: Mutex<[u32; 6]> = Mutex::new([0; 6]);
     {
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         let said = &mut said[role as usize];
@@ -915,8 +920,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 }
                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
             }
-            // Its own pass ([`thin_haze`]), after the gathering is done.
-            Role::Gather => {}
+            // Their own pass ([`thin_haze`]), between the two.
+            Role::Gather | Role::Reconstruct => {}
             Role::Miss => {
                 // The points afresh, from this frame's depth: the diffuse
                 // stand-in makes them later in the frame.
@@ -961,6 +966,7 @@ mod tests {
         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
         assert_eq!(role(b"CS_TemporalResolve"), None);
         assert_eq!(role(b"..CS_Gather_Classified_9_255b235d_Wrapped.."), Some(Role::Gather));
+        assert_eq!(role(b"..CS_ReconstructRaymarchClassifiedFull_2d384eab_Wrapped.."), Some(Role::Reconstruct));
         assert_eq!(parse_haze(""), 1.0);
         assert_eq!(parse_haze(" 0.4 "), 0.4);
         assert_eq!(parse_haze("2"), 1.0);

@@ -619,9 +619,9 @@ pub(crate) struct State {
     /// into the view heap.
     ambient_tables: Vec<(u8, u32)>,
     /// The fog's light a gathering program last wrote, for
-    /// `crate::ambient::thin_haze`: the view heap it is in, its view there
-    /// and its size.
-    gathered_fog: std::cell::Cell<Option<(usize, D3D12_GPU_DESCRIPTOR_HANDLE, [u32; 2])>>,
+    /// `crate::ambient::thin_haze`: the view heap it is in, its view there,
+    /// its size and the title's texture.
+    gathered_fog: std::cell::Cell<Option<(usize, D3D12_GPU_DESCRIPTOR_HANDLE, [u32; 2], usize)>>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -3538,6 +3538,7 @@ impl State {
             once!("a dispatch with a graphics pipeline");
             return;
         }
+        self.thin_fog_before(list, p);
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
@@ -3579,21 +3580,41 @@ impl State {
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
         if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
             && (crate::ambient::on() || crate::ambient::haze_on())
+            && self.ambient(list, p, role)
         {
-            // The gathering of the fog is over when the title goes on to the
-            // lamps' light in it; what it gathered has not been read yet.
-            let thinned = role == crate::ambient::Role::Air
-                && self.gathered_fog.take().is_some_and(|(heap, image, size)| {
-                    heap == self.heaps[0] && crate::ambient::thin_haze(list, image, size)
-                });
-            if self.ambient(list, p, role) || thinned {
-                self.host_pipeline = 0;
-                self.host_roots[1] = 0;
-            }
+            self.host_pipeline = 0;
+            self.host_roots[1] = 0;
         }
         if p.stages.first().is_some_and(|s| s.shader.probe.is_some()) {
             self.light_probe(list, p, true);
         }
+    }
+
+    /// Before a dispatch of `p` binds anything: if it is the first program
+    /// to read the fog a gathering program wrote in this list,
+    /// [`crate::ambient::thin_haze`] runs on that image, which is moved to
+    /// unordered access for it and back again. (Written in whatever state it
+    /// was in, the card stopped answering in some runs.)
+    fn thin_fog_before(&mut self, list: &HostList, p: &HostPipeline) {
+        const UNORDERED_ACCESS: u32 = 0x8;
+        if p.stages.first().and_then(|s| s.shader.ambient) != Some(crate::ambient::Role::Reconstruct) {
+            return;
+        }
+        let Some((heap, image, size, texture)) = self.gathered_fog.take() else {
+            return;
+        };
+        let Some(before) = list.state_of(texture as This) else {
+            return;
+        };
+        if heap != self.heaps[0] {
+            return;
+        }
+        crate::list::ensure_state(list, texture as This, UNORDERED_ACCESS);
+        if crate::ambient::thin_haze(list, image, size) {
+            self.host_pipeline = 0;
+            self.host_roots[1] = 0;
+        }
+        crate::list::ensure_state(list, texture as This, before);
     }
 
     /// The stand-in for the indirect light after a dispatch of `p`
@@ -3670,13 +3691,26 @@ impl State {
             }
             Some((desc, handle))
         };
+        if role == Role::Reconstruct {
+            return false;
+        }
         if role == Role::Gather {
             if crate::ambient::haze_on()
                 && let Some((d, image)) = entry(ResourceType::Uav, crate::ambient::HAZE)
                 && d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
                 && d.Format.0 == 10
             {
-                self.gathered_fog.set(Some((self.heaps[0], image, [d.Width as u32, d.Height])));
+                let (slot, offset) = crate::ambient::HAZE;
+                let texture = match self.roots_ref(true).get(usize::from(slot)) {
+                    Some(Root::Table(table)) => crate::descriptor::view(table + u64::from(offset) * 4)
+                        .map(|v| crate::descriptor::host::placed_texture(&v).unwrap_or(v))
+                        .and_then(|v| match v {
+                            View::Shader(r, _) | View::Unordered(r, ..) => Some(r),
+                            _ => None,
+                        }),
+                    _ => None,
+                };
+                self.gathered_fog.set(texture.map(|t| (self.heaps[0], image, [d.Width as u32, d.Height], t)));
             }
             return false;
         }
@@ -3685,7 +3719,7 @@ impl State {
             Role::Radiance => RADIANCE,
             Role::Air => AIR,
             Role::Miss => MISS_LIGHT,
-            Role::Gather => crate::ambient::HAZE,
+            Role::Gather | Role::Reconstruct => crate::ambient::HAZE,
         };
         // Variants of the miss program bind the rays' image and the depth at
         // other places of their tables than the one found first (run
@@ -3844,7 +3878,7 @@ impl State {
                 }
                 plain
             }),
-            Role::Radiance | Role::Air | Role::Gather => image,
+            Role::Radiance | Role::Air | Role::Gather | Role::Reconstruct => image,
         };
         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
             once!(?role, "no stand-in for the indirect light: other tables");
@@ -5185,7 +5219,10 @@ impl State {
         let ran = match kind {
             DRAW | INDEXED => self.prepare(list, kind == INDEXED),
             MESH => self.prepare_for(list, false, true),
-            DISPATCH => self.bind(list, p, true),
+            DISPATCH => {
+                self.thin_fog_before(list, p);
+                self.bind(list, p, true)
+            }
             _ => false,
         };
         if !ran {
