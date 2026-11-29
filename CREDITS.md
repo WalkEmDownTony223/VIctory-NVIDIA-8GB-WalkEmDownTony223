@@ -103,6 +103,8 @@ commit or open pull request number there, and from other forks:
 | Commit 17949795 | brunofgmag (Bruno Magalhães) | a program's constant table starts after its instructions |
 | [Pull request 1939](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1939), a port of Marvisak/VIctory 3619 | futurepro62, from notquiteog | an atomic subtraction on shared memory that NVIDIA's compiler refuses |
 | [Pull request 1504](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1504), its wave64 commit | aventureroestelar-source | wave64 programs rewritten exactly for 32-lane cards (`docs/wave64-folded.md`) |
+| [Pull request 892](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/892), a port of DoubleGhosty/cool_fox d9f3ea6f8 | kibagami-nc, from DoubleGhosty | the ocean's height map is tiled when read back |
+| [Pull requests 902](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/902) and [903](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/903) | wildheathen | texture layouts: mips in the tail, modes the console does not allow |
 
 Written for this fork (night of 2026-11-29): the 12 s cap on waits for compute pipelines,
 keeping a moved texture on screen for up to two frames, the numbers overlay in screenshots, the
