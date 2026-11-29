@@ -636,6 +636,56 @@ pub(super) fn loop_branches(p: &Program, st: &Structured) -> HashSet<usize> {
 /// (reads give 0, writes are dropped; `VICTORY_LDS_BOUNDS=0`: taken as inside, as before).
 fn lds_bounds() -> bool {
     !std::env::var("VICTORY_LDS_BOUNDS").is_ok_and(|v| v.trim() == "0")
+        && !lds_bounds_exempt()
+}
+
+/// Programs the bounds above are not applied to (`VICTORY_LDS_BOUNDS_EXEMPT=<16 hex digits>[,..]`,
+/// the BLAKE3 of the title's container as run logs name shaders; `0` or empty: none; unset: the
+/// face programs below). The face network's operations (`compute_graph_ops`: the matrix
+/// products, dot products and reductions) and the two programs that rebuild the face's normals
+/// from its blend shapes use shared memory past the size their headers give; held to that size,
+/// their results were zeros and cutscene faces were not drawn but for the eyes and teeth (Series X,
+/// 1.0.2.1, the interview and the store flashback). Every other program keeps the bounds:
+/// without them anywhere, the submitting thread waited 71 ms a frame for the card (median, RTX
+/// 5080; about 1 ms with them) and the frame rate halved.
+const FACE_PROGRAMS: [&str; 25] = [
+    "38a65783327c30b6", "60c4f9d76c3aed89", "3eed5349508763fb", "25c0eac2493ca478",
+    "f8425d3c03df62a0", "44679bc29abcf17a", "d603b4c3b6505026", "3931481a3e2ff49f",
+    "7031554d409c394f", "e72489e94f2e167a", "e52a6557e730c889", "c41ee78453b1eed8",
+    "fcbb2e25040a325b", "24a83bd1f400880f", "6b1ec09dad51d662", "95efe597345a9e17",
+    "e45172602f6280b6", "0709e8356abd9082", "e4576c6eca0f8ce3", "6831220e1ed5878f",
+    "433e7b2c5496ceea", "7de0f9db96ddd295", "3d65925d7cd4a39a", "7ae4af7c4309b836",
+    "e4a7e088c7780ce8",
+];
+
+thread_local! {
+    /// The 16 hex digits of the container being translated on this thread ([`with_program`]).
+    static PROGRAM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Runs `f` (a translation) with `hash` (16 hex digits of the container's BLAKE3) as the program
+/// being translated, for the settings that name programs ([`lds_bounds_exempt`]).
+pub fn with_program<T>(hash: &str, f: impl FnOnce() -> T) -> T {
+    PROGRAM.with(|p| hash.clone_into(&mut p.borrow_mut()));
+    let out = f();
+    PROGRAM.with(|p| p.borrow_mut().clear());
+    out
+}
+
+fn lds_bounds_exempt() -> bool {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let list = LIST.get_or_init(|| match std::env::var("VICTORY_LDS_BOUNDS_EXEMPT") {
+        Err(_) => FACE_PROGRAMS.iter().map(|h| (*h).to_owned()).collect(),
+        Ok(v) => v
+            .split(',')
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty() && h != "0")
+            .collect(),
+    });
+    !list.is_empty() && PROGRAM.with(|p| {
+        let p = p.borrow();
+        !p.is_empty() && list.iter().any(|h| p.starts_with(h.as_str()))
+    })
 }
 
 /// Whether a refusal is of code that needs every lane of the wave where it stands (two host
@@ -1251,6 +1301,132 @@ fn lane_constant_masks(st: &Structured) -> bool {
     false
 }
 
+/// Whether accumulator initialisations are also stored at the start of the program
+/// ([`lds_init_hoists`]); `VICTORY_LDS_INIT_HOIST=0` turns it off.
+fn lds_init_hoist_on() -> bool {
+    std::env::var_os("VICTORY_LDS_INIT_HOIST").is_none_or(|v| v != "0")
+}
+
+/// The value an LDS dword must start with for the atomic `name` to accumulate into it (`min`
+/// of everything with `u32::MAX`, `max` with `0`, ...): `None` for an operation that is not
+/// such an accumulation.
+fn accumulator_identity(name: &str) -> Option<u32> {
+    Some(match name.replace("_rtn", "").as_str() {
+        "ds_min_u32" | "ds_and_b32" => u32::MAX,
+        "ds_max_u32" | "ds_add_u32" | "ds_or_b32" | "ds_xor_b32" => 0,
+        "ds_min_i32" => 0x7FFF_FFFF,
+        "ds_max_i32" => 0x8000_0000,
+        _ => return None,
+    })
+}
+
+/// The LDS dwords (below `dwords`, the program's own) that the program initialises for
+/// accumulation, with their starting value: a dword every write to which is a `ds_write_b32`
+/// or `ds_write2_b32` of one constant at a constant address, and every atomic on which
+/// accumulates with that constant as identity (at least one).
+///
+/// Ported from `fxceless/victory-fork` commit `a918163` (GPL-3.0): tile compute programs have
+/// thread 0 store starting min/max after per-pixel early returns before every thread runs
+/// `ds_min_u32`/`ds_max_u32`. When thread 0 returns early, atomics combine with uninitialised
+/// LDS (causing flickering dark patches in water tiles). Hoisting those constant stores to
+/// program entry behind a group barrier ensures every lane sees the identity value.
+pub(super) fn lds_init_hoists(p: &Program, dwords: u32) -> Vec<(u32, u32)> {
+    let constant = |insts: &[Inst], i: usize, x: Value| -> Option<u32> {
+        let d = insts[..i]
+            .iter()
+            .rposition(|j| j.writes.iter().any(|w| w.1 == x))?;
+        let Fields::Valu(f) = &insts[d].fields else {
+            return None;
+        };
+        let plain = insts[d].name() == "v_mov_b32"
+            && f.abs == 0
+            && f.neg == 0
+            && !f.clamp
+            && f.omod == 0
+            && f.opsel == 0
+            && f.sdwa.is_none()
+            && f.dpp.is_none()
+            && insts[d + 1..i]
+                .iter()
+                .all(|j| j.write(Reg::S(EXEC)).is_none() && j.write(Reg::S(EXEC + 1)).is_none());
+        if !plain {
+            return None;
+        }
+        match f.src.first()? {
+            Operand::Const(c) => crate::resource::inline(*c),
+            Operand::Literal(k) => Some(*k),
+            _ => None,
+        }
+    };
+    let operand = |insts: &[Inst], i: usize, o: Option<&Operand>| -> Option<u32> {
+        let &Operand::Vector { reg, .. } = o? else {
+            return None;
+        };
+        constant(insts, i, insts[i].read(Reg::V(reg))?)
+    };
+    let mut stores: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+    let mut atomics: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+    for block in &p.blocks {
+        let insts = &block.insts;
+        for (i, inst) in insts.iter().enumerate() {
+            let Fields::Ds {
+                addr,
+                data,
+                offset0,
+                offset1,
+                gds,
+                ..
+            } = &inst.fields
+            else {
+                continue;
+            };
+            let name = inst.name();
+            if *gds
+                || name.starts_with("ds_swizzle")
+                || name.contains("permute")
+                || name.starts_with("ds_read")
+            {
+                continue;
+            }
+            let Some(base) = operand(insts, i, addr.as_ref()) else {
+                return Vec::new();
+            };
+            let single = u32::from(*offset0) | u32::from(*offset1) << 8;
+            let dword = |bytes: u32| base.wrapping_add(bytes) / 4;
+            match name {
+                "ds_write_b32" | "ds_write2_b32" => {
+                    let at: &[u32] = if name == "ds_write_b32" {
+                        &[single]
+                    } else {
+                        &[u32::from(*offset0) * 4, u32::from(*offset1) * 4]
+                    };
+                    for (n, &bytes) in at.iter().enumerate() {
+                        let Some(k) = operand(insts, i, data.get(n)) else {
+                            return Vec::new();
+                        };
+                        stores.entry(dword(bytes)).or_default().push(k);
+                    }
+                }
+                _ => {
+                    let Some(identity) = accumulator_identity(name) else {
+                        return Vec::new();
+                    };
+                    atomics.entry(dword(single)).or_default().push(identity);
+                }
+            }
+        }
+    }
+    stores
+        .into_iter()
+        .filter_map(|(dword, values)| {
+            let k = values[0];
+            let ids = atomics.get(&dword)?;
+            (dword < dwords && values.iter().all(|&v| v == k) && ids.iter().all(|&v| v == k))
+                .then_some((dword, k))
+        })
+        .collect()
+}
+
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
 static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -1485,6 +1661,19 @@ pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {
         Operand::Scalar { code, .. } if code != NULL => i.read(Reg::S(code)).is_some_and(is_mask),
         _ => false,
     })
+}
+
+/// A select (`v_cndmask_b32`) on a mask the code holds as a number, not one it
+/// tracks as lanes (a constant bit pattern, one loaded from memory): the
+/// lowering takes this lane's bit of it, which is the console's bit only where
+/// host lanes are the console's.
+pub(super) fn selects_on_mask_data(st: &Structured, i: &Inst) -> bool {
+    let Fields::Valu(v) = &i.fields else {
+        return false;
+    };
+    i.name() == "v_cndmask_b32"
+        && matches!(v.src.get(2), Some(&Operand::Scalar { code, .. })
+            if i.read(Reg::S(code)).is_some_and(|m| !st.masks.contains_key(&m)))
 }
 
 /// The parameters packing 16-bit rows two per dword and where each lays
@@ -1767,6 +1956,7 @@ impl<'a> Lower<'a> {
                     || matches!(n, "v_readlane_b32" | "v_writelane_b32")
                     || matches!(&i.fields, Fields::Valu(v) if v.dpp.is_some())
                     || reads_mask_as_data(x.st, i)
+                    || selects_on_mask_data(x.st, i)
             }) || lane_constant_masks(x.st)
                 // (a branch the wave takes together asks the wave)
                 || !x.st.wide.is_empty();
@@ -2764,6 +2954,7 @@ impl<'a> Lower<'a> {
             }
         }
         self.cur = self.s.entry;
+        self.hoist_lds_inits();
         self.find_sections();
         self.inputs()?;
         if let Some(mesh) = self.s.mesh {
@@ -4706,18 +4897,23 @@ impl<'a> Lower<'a> {
     /// This thread's console lane (0..63): its relabelled thread index (`thread_id`), whose host
     /// wave holds a 32-aligned run of console lanes. Without `exchange` or `halves`: the host lane.
     fn console_lane(&mut self) -> V {
-        if self.exchange.is_none() && self.halves.is_none() {
-            return self.lane_index();
-        }
         if let Some(v) = self.clane {
             return v;
         }
         let (e, i32t) = (self.s.entry, self.s.t.i32);
-        let f = self.console_thread();
-        let _ = i32t;
-        let k63 = self.s.m.i32(63);
-        let cl = self.s.m.bin(e, Bin::And, f, k63);
-        self.s.flags |= flags::WAVE_OPS;
+        let cl = if self.exchange.is_none() && self.halves.is_none() {
+            if self.s.mesh.is_some() {
+                self.lane_index()
+            } else {
+                self.s.flags |= flags::WAVE_OPS;
+                self.s.op(e, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[])
+            }
+        } else {
+            let f = self.console_thread();
+            let k63 = self.s.m.i32(63);
+            self.s.flags |= flags::WAVE_OPS;
+            self.s.m.bin(e, Bin::And, f, k63)
+        };
         self.clane = Some(cl);
         cl
     }
@@ -4900,6 +5096,30 @@ impl<'a> Lower<'a> {
                 (self.s.m.load(c, p0), self.s.m.load(c, p1))
             })
             .collect()
+    }
+
+    /// The LDS dwords a compute program initialises for accumulation ([`lds_init_hoists`]),
+    /// stored with their starting values by every thread first thing, then a group barrier:
+    /// every thread of the group is still here, before any other LDS access.
+    fn hoist_lds_inits(&mut self) {
+        let StageIo::Cs(cs) = self.x.native.io else {
+            return;
+        };
+        if self.s.mesh.is_some() || !lds_init_hoist_on() {
+            return;
+        }
+        let inits = lds_init_hoists(self.x.p, cs.lds_bytes() / 4);
+        if inits.is_empty() {
+            return;
+        }
+        let e = self.s.entry;
+        let lds = self.s.lds();
+        for (dword, value) in inits {
+            let (at, k) = (self.s.m.i32(dword), self.s.m.i32(value));
+            let ptr = self.s.m.element(e, lds, at);
+            self.s.m.store(e, ptr, k);
+        }
+        self.group_sync(e);
     }
 
     /// A group barrier with an LDS fence in `block`.
@@ -5353,41 +5573,7 @@ impl<'a> Lower<'a> {
         }
         let [x, y, _] = self.s.threads.expect("compute");
         let e = self.s.entry;
-        let i32t = self.s.t.i32;
-        if self.halves.is_some() || self.ticket.is_some() {
-            let f = self.console_thread();
-            self.s.flags |= flags::WAVE_OPS;
-            let (xk, yk, xy) = (self.s.m.i32(x), self.s.m.i32(y), self.s.m.i32(x * y));
-            return Val::I32(match c {
-                0 => self.s.m.bin(e, Bin::URem, f, xk),
-                1 => {
-                    let t = self.s.m.bin(e, Bin::UDiv, f, xk);
-                    self.s.m.bin(e, Bin::URem, t, yk)
-                }
-                _ => self.s.m.bin(e, Bin::UDiv, f, xy),
-            });
-        }
-        let flat = self.s.op(
-            e,
-            "flattenedThreadIdInGroup.i32",
-            Attr::ReadNone,
-            i32t,
-            96,
-            &[],
-        );
-        let first = self.s.op(
-            e,
-            "waveReadLaneFirst.i32",
-            Attr::NoUnwind,
-            i32t,
-            118,
-            &[flat],
-        );
-        let wave = self.s.wave_size.expect("set with console lanes");
-        let mask = self.s.m.i32(!(wave - 1));
-        let base = self.s.m.bin(e, Bin::And, first, mask);
-        let lane = self.lane_index();
-        let f = self.s.m.bin(e, Bin::Add, base, lane);
+        let f = self.console_thread();
         self.s.flags |= flags::WAVE_OPS;
         let (xk, yk, xy) = (self.s.m.i32(x), self.s.m.i32(y), self.s.m.i32(x * y));
         Val::I32(match c {
@@ -12252,7 +12438,15 @@ impl<'a> Lower<'a> {
                 }
             }
             if op == 81 {
-                // The clamped then the unclamped level of detail.
+                // The clamped then the unclamped level of detail. An array's
+                // slice is not part of the coordinates here: the host's
+                // `calculateLOD` wants it undef (a 2D array's third
+                // coordinate, a 1D array's second and third).
+                let (x0, x1, x2) = match kind {
+                    6 => (cs[0], fu, fu),
+                    7 => (cs[0], cs[1], fu),
+                    _ => (cs[0], cs[1], cs[2]),
+                };
                 let Operand::Vector { reg, .. } = *data else {
                     return Err("an image result");
                 };
@@ -12265,7 +12459,7 @@ impl<'a> Lower<'a> {
                         Attr::ReadOnly,
                         f32t,
                         81,
-                        &[h, sh, cs[0], cs[1], cs[2], clamped],
+                        &[h, sh, x0, x1, x2, clamped],
                     );
                     let x = self.as_int(lod);
                     self.write(inst, Reg::V(reg + k as u8), x, guard);
