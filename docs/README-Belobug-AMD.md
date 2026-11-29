@@ -1,6 +1,8 @@
 > This is the README of Belobug/VIctory-Belobug-AMD at `4eb6cfd`, which this fork started
 > from, kept for its reference. Its measurements are from AMD hardware; this fork's are in
 > the [README](../README.md).
+>
+> That repository was no longer online on 2026-11-27, so the links to it below do not open.
 
 # VIctory on an RX 7900 XTX
 

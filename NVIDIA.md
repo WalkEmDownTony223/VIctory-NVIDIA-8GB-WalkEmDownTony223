@@ -21,6 +21,7 @@ Test machine and frame rates: [README](README.md#results).
 | The rest of pull request 388: `CS_CollectTriangles_Meshlets` on 32-lane cards (2026-11-28; the first push here had only part of it) | ported | refused programs 3 to 2; no visible change, same speed |
 | Card memory line in the log, empty-slot report in recorded frames, replay fix (2026-11-28) | original | for finding faults |
 | Scripted keys in every build, timed screenshots (2026-11-28) | original | unattended test runs |
+| A timed screenshot no longer frees memory the card is still writing (diagnostics builds, 2026-11-28) | original | ends the driver resets seen in test runs |
 | `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
