@@ -56,23 +56,33 @@ With the haze reduced, the dark and middle tones fall within or near the native 
 brightest areas measure dimmer. The numbers do not show which of 0.07 and 0.15 is closer. The
 hallway measured close to the footage at 0.15.
 
-### The driver reset with the first version, and the fix
+### Driver resets in test runs (correction, 2026-11-28)
 
-The first version of the setting changed the fog's image right after the lamps' light was added
-to the air. Two of about 8 walks with it ended in a graphics driver reset (Windows event 153) at
-the first cutscene after the cell. An earlier version of this page said the PC had logged that
-reset before the setting existed; those entries came from the frame replay tool, not the game.
+An earlier version of this page blamed two graphics driver resets on the first version of the
+haze setting. **That was wrong.** Six more followed with later versions, and the cause was in
+the timed screenshots that unattended runs take (`VICTORY_CAPTURE_EVERY_S`, diagnostics
+builds):
 
-The cause was very likely writing to the image while it was no longer in a writable state:
+- Each frame asked twice whether it was due for a screenshot: once to decide whether to wait for
+  the card, once to decide whether to copy the picture.
+- When the interval ran out between the two, the copy went into work that was not waited for.
+  The picture was saved at once, before the card had drawn into it, and its memory was freed.
+- The card then wrote into freed memory, and the driver reset.
 
-| Version | Where it acts | Result |
+All 8 resets in the logs happened in runs with timed screenshots, and each of those runs saved a
+nearly empty picture just before. Windows' crash data, recorded for one of them, shows the card
+stopping at a texture copy, with a fault in freed memory. The question is now asked once per
+frame.
+
+The haze setting still moves the fog's image to a writable state before changing it, and back,
+which is needed in any case:
+
+| Version | Where it acts | Haze |
 |---|---|---|
-| First | after the lamps' light, whatever the image's state | 2 resets in about 8 walks |
+| First | after the lamps' light, whatever the image's state | thinned |
 | Waiting for the game's barrier | never ran: this title changes states elsewhere | no effect |
-| First, skipped when not writable | the log showed it skipping in every walk | no reset in 3 walks, haze thinned only part of the time |
-| **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | haze thinned in every picture; no reset in 4 walks and an 8-minute run |
-
-These are few runs, so a rare reset cannot be ruled out yet.
+| First, skipped when not writable | the log showed it skipping in every walk | thinned only part of the time |
+| **Now** | before the first program that reads the image (`CS_ReconstructRaymarch*`), moving it to a writable state and back | thinned in every picture |
 
 ## Grainy dark patches on clothes (2026-11-28)
 

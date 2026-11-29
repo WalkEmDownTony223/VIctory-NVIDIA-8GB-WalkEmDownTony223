@@ -8,7 +8,7 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 | Score | **70.8%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
 | Picture | Much closer than at the start; a haze in some rooms, some grain and broken shapes left |
-| Stability | No failure in the last 12 test runs; only short runs tried ([details](#stability)) |
+| Stability | No failure in the 2 test runs since the last fix; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
@@ -54,11 +54,16 @@ through the opening:
 
 | | Runs | How they ended |
 |---|---|---|
-| All finished runs that day | 94, about 6.6 hours in all | 87 without a failure, 7 with one |
-| Failures | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
-| | 2 | graphics driver reset, from the first version of the haze setting (fixed) |
+| All finished runs that day, up to the last fix | 107, about 7.5 hours in all | 94 without a failure, 13 with one |
+| Failures | 8 | graphics driver reset, from a fault in the timed screenshots these test runs take (found and fixed that night) |
+| | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
 | | 2 | freeze while loading, from a ported fix that has since been removed |
-| Since the last failure | 12, 57 minutes | no failure |
+| Since that fix | 2, 9 minutes | no failure |
+
+**Correction:** an earlier version of this page blamed two of the driver resets on the first
+version of the haze setting. They came from the screenshot fault, which only the diagnostics
+build with `VICTORY_CAPTURE_EVERY_S` set can reach
+([details](docs/nvidia-findings.md#driver-resets-in-test-runs-correction-2026-11-28)).
 
 - Rated **Crashes sometimes**, not higher: the longest single run was 16 minutes, so long
   sessions are untried, and the code changed during the day.
