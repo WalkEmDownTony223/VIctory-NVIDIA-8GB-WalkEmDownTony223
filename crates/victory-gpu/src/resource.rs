@@ -1312,10 +1312,80 @@ fn video_memory_percent() -> u64 {
     pct
 }
 
+/// The largest side of a streamed texture made now, when the card stands at
+/// `percent` of its budget by the count [`room`] goes by, textures are refused
+/// from `line` percent, and the side was `before` a moment ago: 1024, 512 from
+/// five points under the line, 256 from the line on. A texture a quarter or a
+/// sixteenth of the size fits free parts of the texture blocks that a larger
+/// one does not: blurred, where it was black. It goes back up three points
+/// lower, so that copies are not made again at every small change.
+///
+/// Before this the sides shrank from 92 % and textures were refused from 90 %:
+/// refusals held the card under 92 %, so it stayed at 1024 and refused. In an
+/// 18-minute play it refused in 95 of 197 memory lines, 84 of them at 90 to
+/// 92 %, with black skin, walls and tyres.
+#[cfg(any(windows, test))]
+fn side_for(percent: u64, line: u64, before: u32) -> u32 {
+    let under = |points: u64| line.saturating_sub(points);
+    let half = percent >= under(5) || (before < 1024 && percent >= under(8));
+    let quarter = percent >= line || (before < 512 && percent >= under(3));
+    if quarter {
+        256
+    } else if half {
+        512
+    } else {
+        1024
+    }
+}
+
+/// [`side_for`] for the card as it is (asked every tenth of a second).
+/// `VICTORY_TEXTURE_SHRINK=0`: 512 from 92 % of the budget in use and 256
+/// from 97 %, as before.
+#[cfg(windows)]
+fn side_now() -> u32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    static EARLY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*EARLY.get_or_init(|| std::env::var_os("VICTORY_TEXTURE_SHRINK").is_none_or(|v| v != "0")) {
+        return match video_memory_percent() {
+            0..92 => 1024,
+            92..97 => 512,
+            _ => 256,
+        };
+    }
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1024);
+    let tenth = crate::host::now_ms() / 100 + 1;
+    let before = SIDE.load(Relaxed);
+    if LAST.swap(tenth, Relaxed) == tenth {
+        return before;
+    }
+    let percent = crate::host::host().and_then(|h| h.video_memory()).map_or(0, |[budget, used, ..]| {
+        if budget == 0 {
+            return 0;
+        }
+        // As `room_at`: full from 96 % whatever the blocks have free.
+        if used >= budget / 100 * 96 {
+            return 100;
+        }
+        let kept = crate::shadow::card_room_kept() + targets_room_kept();
+        (used.saturating_sub(crate::pool::texture_room()) + kept).saturating_mul(100) / budget
+    });
+    let side = side_for(percent, room_percent(), before);
+    if side != before {
+        SIDE.store(side, Relaxed);
+        static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SAID.fetch_add(1, Relaxed) + 1;
+        if n <= 12 || n.is_power_of_two() {
+            tracing::info!(side, percent, changes = n, "streamed textures are made no larger than this from here on (VICTORY_TEXTURE_SHRINK)");
+        }
+    }
+    side
+}
+
 /// How many of a streamed placed 2D texture's largest mips to skip so no side
-/// passes `VICTORY_TEXTURE_MAX` (0: uncapped; unset: 1024, then 512 from 92 %
-/// of the VRAM budget and 256 from 97 %, after `VIctory-vitesse` 7ada43b6).
-/// Keeps 16 GB cards from filling VRAM and stalling thousands of textures.
+/// passes `VICTORY_TEXTURE_MAX` (0: uncapped; unset: [`side_now`], after
+/// `VIctory-vitesse` 7ada43b6). Keeps cards from filling their memory and
+/// leaving textures unmade.
 #[cfg(windows)]
 fn over_cap(desc: &ResourceDesc) -> u32 {
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
@@ -1327,11 +1397,7 @@ fn over_cap(desc: &ResourceDesc) -> u32 {
     if set == Some(0) {
         return 0;
     }
-    let max = set.unwrap_or_else(|| match video_memory_percent() {
-        0..92 => 1024,
-        92..97 => 512,
-        _ => 256,
-    });
+    let max = set.unwrap_or_else(|| u64::from(side_now()));
     let mut skip = 0u32;
     while (desc.width >> skip) > max || (u64::from(desc.height) >> skip) > max {
         if skip + 1 >= u32::from(desc.mip_levels) {
@@ -5847,5 +5913,27 @@ mod twin_tests {
         assert_eq!(twin_levels(&describe(512, 9, 98), &texture), None);
         assert_eq!(twin_levels(&describe(1024, 12, 98), &texture), None);
         assert_eq!(twin_levels(&describe(1024, 9, 71), &texture), None);
+    }
+}
+
+#[cfg(test)]
+mod shrink_tests {
+    use super::side_for;
+
+    /// Textures shrink before the line they are refused at, and grow back
+    /// only well under where they shrank.
+    #[test]
+    fn textures_shrink_before_they_are_refused() {
+        assert_eq!(side_for(50, 90, 1024), 1024);
+        assert_eq!(side_for(84, 90, 1024), 1024);
+        assert_eq!(side_for(85, 90, 1024), 512);
+        assert_eq!(side_for(89, 90, 512), 512);
+        assert_eq!(side_for(90, 90, 512), 256);
+        // Back up only three points lower.
+        assert_eq!(side_for(88, 90, 256), 256);
+        assert_eq!(side_for(86, 90, 256), 512);
+        assert_eq!(side_for(83, 90, 512), 512);
+        assert_eq!(side_for(81, 90, 512), 1024);
+        assert_eq!(side_for(100, 90, 1024), 256);
     }
 }
