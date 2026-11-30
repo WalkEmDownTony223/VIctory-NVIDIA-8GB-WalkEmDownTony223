@@ -1315,10 +1315,11 @@ fn video_memory_percent() -> u64 {
 /// The largest side of a streamed texture made now, when the card stands at
 /// `percent` of its budget by the count [`room`] goes by, textures are refused
 /// from `line` percent, and the side was `before` a moment ago: 1024, 512 from
-/// five points under the line, 256 from the line on. A texture a quarter or a
-/// sixteenth of the size fits free parts of the texture blocks that a larger
-/// one does not: blurred, where it was black. It goes back up three points
-/// lower, so that copies are not made again at every small change.
+/// five points under the line, 256 only from four points over it. A texture a
+/// quarter or a sixteenth of the size fits free parts of the texture blocks
+/// that a larger one does not: blurred, where it was black. It goes back up
+/// three points lower, so that copies are not made again at every small change.
+/// (256 from the line itself showed as pixelation in play.)
 ///
 /// Before this the sides shrank from 92 % and textures were refused from 90 %:
 /// refusals held the card under 92 %, so it stayed at 1024 and refused. In an
@@ -1328,7 +1329,7 @@ fn video_memory_percent() -> u64 {
 fn side_for(percent: u64, line: u64, before: u32) -> u32 {
     let under = |points: u64| line.saturating_sub(points);
     let half = percent >= under(5) || (before < 1024 && percent >= under(8));
-    let quarter = percent >= line || (before < 512 && percent >= under(3));
+    let quarter = percent >= line + 4 || (before < 512 && percent > line);
     if quarter {
         256
     } else if half {
@@ -5920,18 +5921,18 @@ mod twin_tests {
 mod shrink_tests {
     use super::side_for;
 
-    /// Textures shrink before the line they are refused at, and grow back
-    /// only well under where they shrank.
+    /// Textures shrink to half before the line they are refused at, to a
+    /// quarter only well over it, and grow back three points lower.
     #[test]
     fn textures_shrink_before_they_are_refused() {
         assert_eq!(side_for(50, 90, 1024), 1024);
         assert_eq!(side_for(84, 90, 1024), 1024);
         assert_eq!(side_for(85, 90, 1024), 512);
-        assert_eq!(side_for(89, 90, 512), 512);
-        assert_eq!(side_for(90, 90, 512), 256);
-        // Back up only three points lower.
-        assert_eq!(side_for(88, 90, 256), 256);
-        assert_eq!(side_for(86, 90, 256), 512);
+        assert_eq!(side_for(92, 90, 512), 512);
+        assert_eq!(side_for(93, 90, 512), 512);
+        assert_eq!(side_for(94, 90, 512), 256);
+        assert_eq!(side_for(91, 90, 256), 256);
+        assert_eq!(side_for(90, 90, 256), 512);
         assert_eq!(side_for(83, 90, 512), 512);
         assert_eq!(side_for(81, 90, 512), 1024);
         assert_eq!(side_for(100, 90, 1024), 256);

@@ -672,6 +672,44 @@ impl Drop for State {
     }
 }
 
+/// [`crate::descriptor::host::HostHeap::dynamic_in`], and where no slots are
+/// free, once more after the submissions in the air have finished and given
+/// theirs back (`VICTORY_SLOT_WAIT=0`: not; the draw is dropped, as before).
+/// On a card that holds view heaps to 1,000,000 slots, 262,144 of them are
+/// for tables made afresh; crowded views ran out and dropped hundreds of
+/// draws a frame, the sky's among them: black or cloudless on every other
+/// frame. (The retry is trustno1-coder/VIctory-NVIDIA's.)
+fn slots_or_wait(
+    host: &crate::descriptor::host::HostHeap,
+    chunks: &mut crate::descriptor::host::SlotChunks,
+    n: u32,
+) -> Option<(u32, Option<(u32, u32)>)> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(found) = host.dynamic_in(chunks, n) {
+        return Some(found);
+    }
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_SLOT_WAIT").is_none_or(|v| v != "0")) {
+        return None;
+    }
+    let began = std::time::Instant::now();
+    crate::host::settle_for_fence();
+    let found = host.dynamic_in(chunks, n);
+    static WAITS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+    let all = WAITS[0].fetch_add(1, Ordering::Relaxed) + 1;
+    let helped = WAITS[1].fetch_add(u64::from(found.is_some()), Ordering::Relaxed) + u64::from(found.is_some());
+    let us = began.elapsed().as_micros() as u64;
+    let waited = WAITS[2].fetch_add(us, Ordering::Relaxed) + us;
+    if all.is_power_of_two() || all.is_multiple_of(500) {
+        tracing::info!(
+            waits = all,
+            then_found = helped,
+            waited_ms = waited / 1000,
+            "no free descriptor slots: waited for the submissions in the air (VICTORY_SLOT_WAIT)"
+        );
+    }
+    found
+}
+
 impl State {
     /// The list's submission has run (submissions are waited for): the
     /// dynamic slots its tables were made in are given back, not kept
@@ -2137,7 +2175,7 @@ impl State {
             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
             None => {
                 let shadow = address.and_then(|a| find(a).map(|s| (a, s)));
-                let Some((index, held)) = host.dynamic_in(&mut self.slot_chunks, 1) else {
+                let Some((index, held)) = slots_or_wait(host, &mut self.slot_chunks, 1) else {
                     once!("a root UAV found no free dynamic view slot: the draw is dropped");
                     return false;
                 };
@@ -2209,7 +2247,7 @@ impl State {
             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
             None => {
                 let shadow = address.and_then(|a| crate::shadow::find(a, 1).map(|s| (a, s)));
-                let Some((index, held)) = host.dynamic_in(&mut self.slot_chunks, 1) else {
+                let Some((index, held)) = slots_or_wait(host, &mut self.slot_chunks, 1) else {
                     once!("a root SRV found no free dynamic view slot: the draw is dropped");
                     return false;
                 };
@@ -4661,7 +4699,7 @@ impl State {
                 made.push((slot, first * 32));
                 continue;
             }
-            let Some((first, held)) = host.dynamic_in(&mut self.slot_chunks, n) else {
+            let Some((first, held)) = slots_or_wait(host, &mut self.slot_chunks, n) else {
                 // No room: the draw must not run with the title's own
                 // offsets (slots never made for it); `bind` drops it.
                 made.push((slot, u32::MAX));
