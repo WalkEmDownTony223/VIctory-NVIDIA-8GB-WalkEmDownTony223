@@ -5935,6 +5935,10 @@ impl Host {
         for (_run, list) in runs.iter().enumerate() {
             let uploads = list.run_deferred(&mut batch, &air, |i| own.as_ref().is_some_and(|own| own.takes(list, i)));
             firsts.push(lists.len());
+            // (A first upload, if it is one: this submission carries it.)
+            for (upload, _) in &uploads {
+                upload.copy.uploaded_in.fetch_min(this_submission, Ordering::AcqRel);
+            }
             if let Some(prelude) = list.prelude(&uploads) {
                 #[cfg(feature = "diagnostics")]
                 marks.push((lists.len(), crate::copystat::Timed::Prelude));
@@ -5953,6 +5957,8 @@ impl Host {
         batch.fill();
         stage.next("submit: the last refreshes");
         batch.flush();
+        // Slots held for their texture's first upload, as this submission goes.
+        crate::descriptor::host::check_shown_early(this_submission);
         crate::watch::ask_once_end();
         #[cfg(feature = "diagnostics")]
         split.part(2);
@@ -9577,6 +9583,7 @@ impl Meter {
                     crate::descriptor::host::NEW_LATER.load(Ordering::Relaxed)
                 );
                 tracing::info!("textures shown, since the start (crate::texlate): {}", crate::texlate::line());
+                crate::descriptor::host::log_shown_early();
                 if let Some(line) = crate::texstore::line() {
                     tracing::info!("{line}");
                 }

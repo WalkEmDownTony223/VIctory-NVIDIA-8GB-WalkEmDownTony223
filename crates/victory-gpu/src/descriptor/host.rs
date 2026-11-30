@@ -365,6 +365,117 @@ pub(crate) fn show_new_later() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_SHOW_NEW_LATER").is_none_or(|v| v != "0"))
 }
 
+/// Whether a slot is not made at once with a texture the title fills whose
+/// first fill has not run on the card: it shows what it showed (or the
+/// neutral texture) until the submission carrying it has finished
+/// (`VICTORY_SHOW_UPLOADED=0`: made at once, as before). A draw reads such a
+/// slot by index and finds whatever the texture's memory held: in a shared
+/// block, the last texture's bytes. miranda counted 40 to 60 textures at any
+/// moment shown that early, with speckled walls from it.
+fn show_uploaded() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SHOW_UPLOADED").is_none_or(|v| v != "0"))
+}
+
+/// The host copy of the texture `view` shows, if the title fills it and its
+/// first fill has not run on the card ([`show_uploaded`]).
+fn not_uploaded(view: &View) -> Option<std::sync::Arc<crate::resource::HostTexture>> {
+    let resource = match view {
+        View::Shader(r, _) => *r as crate::object::This,
+        View::Placed(false, r, d) if r[0] != 1 => {
+            crate::resource::placed_known(u64::from(d[10]) | u64::from(d[11]) << 32, r)?
+        }
+        _ => return None,
+    };
+    let copy = crate::resource::made_copy(resource)?;
+    // Textures the card writes hold what it wrote, not title memory.
+    if !copy.filled() || copy.upload_ran() || crate::texture::host_wrote(resource as usize) {
+        return None;
+    }
+    // A view in the memory of a texture the host writes, in another format,
+    // is filled by a copy on the card (`crate::texture::alias`).
+    if crate::resource::alias_of(resource).is_some() {
+        return None;
+    }
+    Some(copy)
+}
+
+/// A slot held by [`show_uploaded`]: heap, index, record, key.
+type HeldSlot = (usize, u32, u64, u64);
+
+/// The slots held, by host copy: the copy, its slots, and the submissions
+/// sent since with no fill of it.
+static UPLOAD_WAITS: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<usize, (std::sync::Arc<crate::resource::HostTexture>, Vec<HeldSlot>, u32)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Since the start: slots held, slots shown once their texture's fill was
+/// known, and slots shown anyway after [`UPLOAD_GIVE_UP`] submissions.
+static UPLOAD_HELD: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// Submissions a held slot waits for its texture's first fill before it is
+/// shown anyway (a fill this does not see, or one that never comes): about a
+/// second.
+const UPLOAD_GIVE_UP: u32 = 600;
+
+/// As submission `submission` goes (its lists' preludes recorded): held
+/// slots whose texture's first fill is now known are shown once its
+/// submission has finished; those waited for too long are shown after this
+/// one.
+pub(crate) fn check_shown_early(submission: u64) {
+    use std::sync::atomic::Ordering::{Acquire, Relaxed};
+    let mut flips = Vec::new();
+    let (mut known, mut given_up) = (0u64, 0u64);
+    {
+        let mut waiting = UPLOAD_WAITS.lock().unwrap_or_else(|e| e.into_inner());
+        if waiting.is_empty() {
+            return;
+        }
+        let late = Some(crate::frame::current());
+        let asked = crate::host::now_ms();
+        waiting.retain(|_, (copy, slots, waited)| {
+            let at = copy.uploaded_in.load(Acquire);
+            let after = if at != u64::MAX {
+                known += slots.len() as u64;
+                at
+            } else {
+                *waited += 1;
+                if *waited < UPLOAD_GIVE_UP {
+                    return true;
+                }
+                given_up += slots.len() as u64;
+                submission
+            };
+            flips.extend(slots.drain(..).map(|(heap, index, handle, key)| Flip {
+                after,
+                heap,
+                index,
+                handle,
+                key,
+                late,
+                asked,
+            }));
+            false
+        });
+    }
+    if !flips.is_empty() {
+        FLIPS.lock().unwrap_or_else(|e| e.into_inner()).extend(flips);
+    }
+    UPLOAD_HELD[1].fetch_add(known, Relaxed);
+    UPLOAD_HELD[2].fetch_add(given_up, Relaxed);
+}
+
+/// With the other counts: [`UPLOAD_HELD`].
+pub(crate) fn log_shown_early() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let [held, known, given_up] = [0, 1, 2].map(|i| UPLOAD_HELD[i].load(Relaxed));
+    let waiting = UPLOAD_WAITS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    tracing::info!(
+        "slots held until their texture's first upload had run (VICTORY_SHOW_UPLOADED={}), since the start: {held} held, {known} shown after it, {given_up} shown anyway; {waiting} textures waited for now",
+        u8::from(show_uploaded())
+    );
+}
+
 /// Slots [`show_new_later`] holds back now: heap, slot, record.
 static NEW_PENDING: std::sync::LazyLock<Mutex<std::collections::HashSet<(usize, u32, u64)>>> =
     std::sync::LazyLock::new(Default::default);
@@ -3700,6 +3811,44 @@ impl HostHeap {
             #[cfg(feature = "diagnostics")]
             if !self.sampler && is_texture_view(&view) {
                 note_before(index, shown, if later { "null, waits" } else { "at once" });
+            }
+            // A texture the title fills whose first upload has not run on the
+            // card: the slot shows what it showed (or the neutral texture)
+            // until it has ([`show_uploaded`]).
+            if !later
+                && !self.sampler
+                && show_uploaded()
+                && let Some(copy) = not_uploaded(&view)
+            {
+                let own = (std::ptr::from_ref(self) as usize, index, key);
+                if !NEW_PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(own) {
+                    drop(held);
+                    self.unmake_stale(index, stale);
+                    return Some(view);
+                }
+                let old = view_at(shown as u32, (shown >> 32) as u32);
+                let kept = old.is_some_and(|old| kept_meanwhile(&old, &view, (shown, key)));
+                if shown == 0 || !kept {
+                    #[cfg(feature = "diagnostics")]
+                    note_before(index, shown, "neutral, not uploaded yet");
+                    self.quick_is(index, 0);
+                    self.made.set(index, 0);
+                    let kept = neutral_for(&view, self.at(index));
+                    self.put(index);
+                    self.clear_twin(index);
+                    self.keep(index, kept);
+                }
+                UPLOAD_WAITS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .entry(std::sync::Arc::as_ptr(&copy) as usize)
+                    .or_insert_with(|| (copy, Vec::new(), 0))
+                    .1
+                    .push((std::ptr::from_ref(self) as usize, index, handle, key));
+                UPLOAD_HELD[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                drop(held);
+                self.unmake_stale(index, stale);
+                return Some(view);
             }
             self.quick_is(index, 0);
             self.made.set(index, if later { 0 } else { key });

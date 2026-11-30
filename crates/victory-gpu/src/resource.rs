@@ -1190,6 +1190,10 @@ pub(crate) struct HostTexture {
     pub(crate) holds: std::sync::Arc<Holds>,
     /// Who makes its first upload (`crate::texture::ahead`).
     pub(crate) ahead: std::sync::atomic::AtomicU8,
+    /// The submission that carries its first fill (an upload from title
+    /// memory, or a copy on the card); `u64::MAX`: none yet; 0: done on a
+    /// queue of its own and waited for ([`HostTexture::upload_ran`]).
+    pub(crate) uploaded_in: std::sync::atomic::AtomicU64,
     /// Made whole from the store (`crate::texstore`): its levels below the
     /// first one title memory holds, until a list copies them; then how
     /// many levels the copy put in (its views show them).
@@ -1580,6 +1584,7 @@ pub(crate) fn alias_of(this: This) -> Option<Held> {
         return None;
     }
     let held = Held(other);
+    drop(targets);
     let o = resource(other);
     const DEPTH: u32 = 0x2;
     let same = one(&o.desc)
@@ -2928,6 +2933,18 @@ impl HostTexture {
         self.flags
     }
 
+    /// Whether its contents come from title memory ([`fills`]).
+    pub(crate) fn filled(&self) -> bool {
+        self.filled
+    }
+
+    /// Whether its first fill has run on the card: the submission carrying
+    /// it has finished.
+    pub(crate) fn upload_ran(&self) -> bool {
+        let at = self.uploaded_in.load(std::sync::atomic::Ordering::Acquire);
+        at != u64::MAX && at <= crate::host::submissions().1
+    }
+
     fn new(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, state: u32) -> HostTexture {
         use std::sync::atomic::Ordering::Relaxed;
         let bytes = host_bytes(&texture);
@@ -2947,6 +2964,7 @@ impl HostTexture {
             grown: Default::default(),
             holds: Default::default(),
             ahead: crate::texture::ahead::fresh(),
+            uploaded_in: std::sync::atomic::AtomicU64::new(u64::MAX),
             prefill: Default::default(),
             prefilled: Default::default(),
             flags,
@@ -2975,6 +2993,7 @@ impl HostTexture {
             grown: Default::default(),
             holds: Default::default(),
             ahead: crate::texture::ahead::fresh(),
+            uploaded_in: std::sync::atomic::AtomicU64::new(u64::MAX),
             prefill: Default::default(),
             prefilled: Default::default(),
             flags,
@@ -3862,6 +3881,49 @@ pub(crate) extern "system" fn create_at_address(
         iid,
         out,
     )
+}
+
+/// Whether the view described by `view` (a texture the title placed at the
+/// start of a texture's memory) holds the same bytes as that texture,
+/// described by `texture`: the same width, height and layers, the same bytes
+/// per element or block, and no more levels. The view's level count if so.
+fn twin_levels(view: &[u32; 14], texture: &[u32; 14]) -> Option<u32> {
+    let block = |f: u32| element(pc_format(f));
+    let levels = view[7] >> 16;
+    ((view[4], view[5], view[6]) == (texture[4], texture[5], texture[6])
+        && view[7] & 0xFFFF == texture[7] & 0xFFFF
+        && (1..=texture[7] >> 16).contains(&levels)
+        && block(view[8]).is_some()
+        && block(view[8]) == block(texture[8]))
+    .then_some(levels)
+}
+
+/// The resources [`texture_at`] made for views the title placed where title
+/// texture `this` lies, laid out alike ([`twin_levels`]). Their host copies
+/// are filled from title memory, which the card's copies into `this` never
+/// reach, so those are made into them too (`crate::texture::mirror_placed`).
+/// On the console they are the same bytes: the title copies a character's
+/// make-up into a BC3 texture, and a BC7 view lies over the same memory.
+/// `VICTORY_PLACED_COPIED=0`: none, as before.
+#[cfg(windows)]
+pub(crate) fn placed_twins(this: This) -> Vec<This> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if this.is_null() || !*ON.get_or_init(|| std::env::var_os("VICTORY_PLACED_COPIED").is_none_or(|v| v != "0")) {
+        return Vec::new();
+    }
+    let Some((at, d)) = texture_memory(this) else {
+        return Vec::new();
+    };
+    // SAFETY: 56 bytes in the description's layout.
+    let words = unsafe { std::ptr::from_ref(&d).cast::<[u32; 14]>().read_unaligned() };
+    let address = at as u64;
+    PLACED_TEXTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .range((address, [0; 14])..=(address, [u32::MAX; 14]))
+        .filter(|&((_, k), &r)| r != this as usize && twin_levels(k, &words).is_some())
+        .map(|(_, &r)| r as This)
+        .collect()
 }
 
 /// Textures the title placed in its own memory and views without a
@@ -5762,5 +5824,28 @@ float4 lit() : SV_Target { return 1.0; }
         let d = unsafe { more.texture.GetDesc() };
         assert_eq!((more.base, d.Width, d.MipLevels), (0, 256, 9));
         assert!(more.serial != copy.serial && more.grown.load(std::sync::atomic::Ordering::Relaxed));
+    }
+}
+
+#[cfg(test)]
+mod twin_tests {
+    use super::twin_levels;
+
+    /// A view of another block format with fewer levels over a copied texture
+    /// holds its bytes; another size, block size or more levels do not.
+    #[test]
+    fn a_view_of_another_block_format_over_a_copied_texture_is_its_twin() {
+        let describe = |width: u32, levels: u32, format: u32| {
+            let mut d = [0u32; 14];
+            (d[4], d[6], d[7], d[8]) = (width, width, 1 | levels << 16, format);
+            d
+        };
+        // BC3 (78) written; BC7 (98) and BC1 (71) views.
+        let texture = describe(1024, 11, 78);
+        assert_eq!(twin_levels(&describe(1024, 9, 98), &texture), Some(9));
+        assert_eq!(twin_levels(&describe(1024, 11, 78), &texture), Some(11));
+        assert_eq!(twin_levels(&describe(512, 9, 98), &texture), None);
+        assert_eq!(twin_levels(&describe(1024, 12, 98), &texture), None);
+        assert_eq!(twin_levels(&describe(1024, 9, 71), &texture), None);
     }
 }
