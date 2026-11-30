@@ -139,6 +139,7 @@ Series S profile, which renders below the output size and upscales.
 | All compute programs met in these tests run on a 32-lane card | Wave64 programs rewritten for 32 lanes, with other shader fixes from other forks ([night of 2026-11-29](docs/nvidia-findings.md#night-of-2026-11-28-to-29)) |
 | Walls, window frames and bunk no longer left black for a whole run (seen in 4 of about 60 test runs before) | Textures of 64 KB or less, the colour palettes among them, are loaded even on a full card ([details](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
+| Textures are no longer shown before their first upload, and the game's copies reach second views of a texture (not yet judged by eye) | Four fixes, ported and rewritten from other forks ([details](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29)) |
 | Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
@@ -150,7 +151,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 |---|---|
 | No ray tracing | Left off |
 | Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light. Off unless set |
-| Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; not judged by eye |
+| Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; [later fixes](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29) not judged by eye |
 | A guard drawn in the wrong clothes | Seen in one run with the memory saver (`VICTORY_RESIDENCY=1`) on, not in a repeat without it; cause not proven, saver left off |
 | Some drawing skipped for a few seconds at a scene change | Temporary descriptor slots ran out (one of two long runs on 2026-11-29, and one on 2026-11-28) |
 | Wet-looking floors, glowing eyes and glasses indoors | Happens with `VICTORY_AMBIENT_SPECULAR` off: keep it at 1 |

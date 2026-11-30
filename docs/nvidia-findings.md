@@ -8,6 +8,37 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Texture upload and second-view fixes (2026-11-29)
+
+Four changes against wrong, noisy or black textures:
+
+1. **A slot waits for its texture's first upload** (`VICTORY_SHOW_UPLOADED`, on). Before, a draw
+   could read a texture whose contents had not arrived, and find what its memory held before. From
+   [miranda](https://github.com/OBERON-gg/miranda), whose author saw speckled walls from it.
+2. **The list that copies into a texture keeps its own upload** (`VICTORY_WRITER_UPLOAD`, on).
+   That upload fills what the copy leaves alone; it was being left out. From miranda.
+3. **Copies reach second views** (`VICTORY_PLACED_COPIED`, on). The game copies into a texture and
+   has a view of another block format over the same memory; that view's texture was filled from the
+   game's memory, which the copy never reached. A temporary log in one run from a new game found
+   about 20 clear pairs (a BC3 texture of 1024x1024 with a BC7 view over it among them). After an
+   idea in trustno1-coder/VIctory-NVIDIA, rewritten smaller.
+4. **Partly loaded textures are read again after a write** (`VICTORY_PARTIAL_WRITTEN=1`), instead of
+   up to 30 frames later. From the same fork, by way of miranda.
+
+**Test, all four on, one run each** (diagnostics build, from a new game to the day room, then the
+boat from a Chapter 1 save):
+
+| Run | Median fps | Texture shown after (mean) | Slots held for an upload | Shown without one after all |
+|---|---|---|---|---|
+| New game to the day room | 27.8 | 506 ms | 30,198 | 769 |
+| Boat | 28.0 | 163 ms | 28,151 | 431 |
+
+Neither run crashed, and 8 to 9 second views received copies in each. Overviews of the screenshots
+showed no new fault. The case of change 2 did not come up. **Whether black or noisy textures and
+faces are gone has not been judged by eye**, and no change was tested alone. 499 graphics tests and
+the replay test pass; five tests of the upload check, run on the card with their settings, fail the
+same way with and without these changes.
+
 ## Texture speed, memory and the haze fix (2026-11-29)
 
 **Haze that spares the sky.** The image `VICTORY_HAZE` thins also holds the sky's and clouds'

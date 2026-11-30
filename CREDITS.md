@@ -108,6 +108,9 @@ commit or open pull request number there, and from other forks:
 | [Pull request 1285](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1285) | ghptc | byte and halfword loads from constant buffers keep their width and sign |
 | trustno1-coder/VIctory-NVIDIA commit fc0a4836 | Jake, after AvatarManz pull request 434 | late-write learning for card steps (off) |
 | trustno1-coder/VIctory-NVIDIA commit 8622dc37 | 101Leafy | skinned pipelines waited for (off) |
+| [miranda](https://github.com/OBERON-gg/miranda) commits a1cf47cf and ce4b45d9 | rrxlb | slots wait for their texture's first upload; the copying list keeps its upload |
+| [Pull request 1793](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1793), by way of miranda commit 68fcc064 | 101Leafy | partly loaded textures read again after a write |
+| trustno1-coder/VIctory-NVIDIA commit e530c003, rewritten in part | aventureroestelar-source, from ScarlettPort | copies reach views placed over a texture |
 
 Written for this fork (night of 2026-11-29): the 12 s cap on waits for compute pipelines,
 keeping a moved texture on screen for up to two frames, the numbers overlay in screenshots, the

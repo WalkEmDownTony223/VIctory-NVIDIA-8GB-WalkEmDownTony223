@@ -31,6 +31,10 @@ Test machine and frame rates: [README](README.md#results).
 | The replay can fill a range of texture slots from another; the flash recorder can be switched on while the game runs (diagnostics, `VICTORY_POP_WHILE`, 2026-11-29) | original | for finding faults |
 | `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set); since 2026-11-29 only where the view ends within 40 m, all of it from 120 m on | original | weakens the brown haze without darkening the sky |
 | `VICTORY_POOL_CAP_MB=<n>`: a limit on the shared texture blocks (2026-11-29) | original | within the card's memory, textures shown far sooner than without blocks |
+| A texture slot waits for the texture's first upload (`VICTORY_SHOW_UPLOADED`, on; 2026-11-29) | ported | a plain stand-in for a moment instead of what the memory held before |
+| The list that copies into a texture keeps its own upload of it (`VICTORY_WRITER_UPLOAD`, on; 2026-11-29) | ported | the case did not come up in the test runs here |
+| The game's copies into a texture also reach views placed over the same memory (`VICTORY_PLACED_COPIED`, on; 2026-11-29) | ported, rewritten | such views were found in a test run; meant for faces in noise or without make-up |
+| `VICTORY_PARTIAL_WRITTEN=1`: a partly loaded texture is read again the frame after the game writes it (2026-11-29) | ported | not measured separately |
 | `VICTORY_CARD_STEPS_LEARN=1` (off): fills wait where the title writes a constant buffer after sending (2026-11-29) | ported | reported to end stretched characters; here about a quarter slower (21.9 against 29 fps), so off |
 | `VICTORY_CHARACTER_WAIT=1` (off): skinned meshes wait for their pipelines (2026-11-29) | ported | not measured here |
 | Scripted keys can press the mouse buttons (`LMB`, `RMB`, with `VICTORY_KBM_GTA`); the replay takes slot replacements from a file (`@<file>`) (2026-11-29) | original | test runs got through the robbery; finds surfaces drawn from missing textures |
@@ -63,6 +67,7 @@ VICTORY_JOIN_COPIES=1
 VICTORY_JOIN_PARTS=8
 VICTORY_LEAVE_OUT=02384a60fda6f2d0
 VICTORY_MAP_THREADS=1
+VICTORY_PARTIAL_WRITTEN=1
 VICTORY_PIPELINE_BOOK=1
 VICTORY_PLACED_ORDER=1
 VICTORY_POOL_CAP_MB=2048
@@ -102,8 +107,11 @@ between 0 and 1). Builds before the later fix of 2026-11-29 darken the sky and c
 `VICTORY_RESIDENCY=1` (smaller memory budgets) ran a little faster here, but a guard wore the wrong
 clothes in the one prison run with it, so it is left off.
 
-The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
-`_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.
+The five renderer ports (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`, `_GUARD`,
+`_JOURNAL`) are **not** part of these settings. An earlier version of this page said they were on;
+that was wrong: none of them was set in any test run of 2026-11-28 or 29. `VICTORY_KBM_GTA=1` gives
+keyboard and mouse. `VICTORY_PARTIAL_WRITTEN=1` was added late on 2026-11-29, after the frame rates
+above. Every setting name needs its `VICTORY_` prefix.
 
 `VICTORY_WC_NO_BACK=1` keeps shader writes into large write-combined buffers on the card; by
 design the game can read older data there. The one run with `VICTORY_BLOCK_FILL=1` that froze
