@@ -8,6 +8,29 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Sky flashes from running out of descriptor slots (2026-11-30)
+
+Recordings of every frame while the boat crashed into the shore showed faults that last one frame:
+the sky solid black or without clouds, and the whole picture tinted pink or darker. With the
+timing shortcuts off and the camera still among trees, the sky changed between clouds, none and
+black from one frame to the next.
+
+**Cause of the sky faults.** This card takes view heaps of at most 1,000,000 slots (tested: one
+more is refused), and 262,144 of them are kept for descriptor tables made afresh. Crowded views ran
+out: hundreds of tables were refused in a few seconds and their draws skipped. Every bad sky frame
+checked, in two recordings, fell in such a stretch.
+
+**Fix.** A table that finds no free slots now waits for the submissions in the air to finish,
+which gives their slots back, and tries again (`VICTORY_SLOT_WAIT=0`: skipped as before). In one
+crash run: about 256 waits, 241 of them then found slots, 4.5 s waited in all, no one-frame change
+of the whole picture, no hang, 22.3 fps. The run without it did not run short, so it is not a
+direct comparison. The pink tint is not explained and did not fall in such stretches.
+
+**Also:** textures now shrink to 256 pixels only from four points over the refusal line, as the
+player saw pixelation; **every scripted boat run before 2026-11-29 22:30 held only the stick, not
+the throttle**, so the boat drifted: the boat frame rates and "white water did not come back" from
+those runs say nothing about a moving boat.
+
 ## Correction: a ported fix caused black skin (2026-11-29)
 
 The log counts, for the steps that assemble a character's skin and clothing, how many sample a

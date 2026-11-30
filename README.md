@@ -142,6 +142,7 @@ Series S profile, which renders below the output size and upscales.
 | Fewer textures and skin pieces missing on a full card (one test run each way) | Textures are made smaller from 85% of the memory budget, before they are refused at 90% ([details](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29)) |
 | The game's copies into a texture reach second views of it, and two smaller upload fixes (not yet judged by eye) | Ported and rewritten from other forks ([details](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29)). A fourth was [turned off again](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29) |
 | Black skin from skin and clothing assembly reading textures not shown yet | The ported fix that caused it is off ([correction](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29)) |
+| Sky turning black or cloudless for single frames in crowded views (one test run) | When temporary descriptor slots run out, wait for earlier work to give them back instead of skipping the draw ([details](docs/nvidia-findings.md#sky-flashes-from-running-out-of-descriptor-slots-2026-11-30)) |
 | Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
