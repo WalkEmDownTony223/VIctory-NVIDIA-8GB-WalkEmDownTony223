@@ -192,15 +192,37 @@ cargo build --locked --release -p victory
 .\target\release\victory.exe shaders "<your game folder>"
 ```
 
-Then set the variables in [NVIDIA.md](NVIDIA.md#settings-used) and start the title:
+Then start the title with this fork's settings and the Series S profile:
 
 ```powershell
-.\target\release\victory.exe run "<your game folder>\<the title's .exe>" --execute --console series-s
+scripts\play-nvidia.ps1 -Exe "<your game folder>\<the title's .exe>"
 ```
 
-The first run draws little until its graphics pipelines have been made. After updating, the
-first runs build them again for several minutes; if one ends with "memory allocation failed",
-set `VICTORY_PIPELINE_WORKERS=3` until they are done.
+It sets everything listed in [NVIDIA.md](NVIDIA.md#settings-used) and keeps a log of the run in
+`%LOCALAPPDATA%\victory\logs`.
+
+### The first start looks broken, and is not
+
+The menus show normally, but in the game, until its graphics programs are built, the screen stays
+**black, with only subtitles and credits**, at under one frame a second. In a test from an empty
+cache on a Ryzen 5 7600X the opening cutscene was black for about five minutes, and ran slowly for
+some minutes after. A slower processor takes longer. Let it run: what is built is kept.
+
+After that first session (and after an update) close the game and build what it asked for in one
+go, then start again. This builds the programs it drew with and every compute program it asked for;
+on this PC the compute part alone was about 7 minutes for 1,468 programs:
+
+```powershell
+scripts\play-nvidia.ps1 -Exe "<your game folder>\<the title's .exe>" -Warm
+```
+
+If a run ends with "memory allocation failed", add `-More @{VICTORY_PIPELINE_WORKERS='3'}` until
+the programs are built.
+
+### Reporting a problem
+
+Send the two files the script names when the game ends (they list your card, driver, settings and
+the run's log, and can contain your folder names), and say what you saw and after how long.
 
 ## Credits and licence
 
