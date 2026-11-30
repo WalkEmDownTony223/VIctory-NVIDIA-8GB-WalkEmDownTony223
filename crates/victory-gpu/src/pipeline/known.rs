@@ -248,6 +248,24 @@ pub fn keys(dir: &Path) -> Vec<String> {
     all
 }
 
+/// The keys of the compute pipelines known in `dir`: those with no graphics
+/// state in their entry.
+pub fn compute_keys(dir: &Path) -> HashSet<String> {
+    let mut all = HashSet::new();
+    walk_pipelines(dir, |_, e| {
+        if entry_is_compute(e) {
+            all.insert(e.get(..16).unwrap_or_default().iter().map(|b| format!("{b:02x}")).collect());
+        }
+    });
+    all
+}
+
+/// An entry is 16 bytes of key, a count of shaders, each one's stage and
+/// hash (33 bytes), then whether a graphics state follows.
+fn entry_is_compute(entry: &[u8]) -> bool {
+    entry.get(16).is_some_and(|&count| entry.get(17 + 33 * usize::from(count)) == Some(&0))
+}
+
 /// What a driver's cached pipelines depend on besides the title's: the
 /// translator with its settings, and the driver.
 pub fn fingerprint() -> String {
@@ -696,5 +714,25 @@ mod tests {
                 k_bad_tag,
             ])
         );
+    }
+}
+
+#[cfg(test)]
+mod compute_tests {
+    use super::entry_is_compute;
+
+    #[test]
+    fn an_entry_without_graphics_state_is_a_compute_pipeline() {
+        let entry = |shaders: u8, graphics: u8| {
+            let mut e = vec![7u8; 16];
+            e.push(shaders);
+            e.extend(vec![1u8; 33 * usize::from(shaders)]);
+            e.push(graphics);
+            e
+        };
+        assert!(entry_is_compute(&entry(1, 0)));
+        assert!(!entry_is_compute(&entry(1, 1)));
+        assert!(!entry_is_compute(&entry(2, 1)));
+        assert!(!entry_is_compute(&[0; 16]));
     }
 }

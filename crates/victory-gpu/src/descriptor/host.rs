@@ -368,13 +368,17 @@ pub(crate) fn show_new_later() -> bool {
 /// Whether a slot is not made at once with a texture the title fills whose
 /// first fill has not run on the card: it shows what it showed (or the
 /// neutral texture) until the submission carrying it has finished
-/// (`VICTORY_SHOW_UPLOADED=0`: made at once, as before). A draw reads such a
-/// slot by index and finds whatever the texture's memory held: in a shared
-/// block, the last texture's bytes. miranda counted 40 to 60 textures at any
-/// moment shown that early, with speckled walls from it.
+/// (`VICTORY_SHOW_UPLOADED=1`; off: made at once). A draw reads such a slot
+/// by index and finds whatever the texture's memory held: in a shared block,
+/// the last texture's bytes. miranda counted 40 to 60 textures at any moment
+/// shown that early, with speckled walls from it.
+///
+/// Off by default here: the title's skin and clothing assembly reads held
+/// slots too. With it on, 19 to 68 % of those draws sampled a texture not
+/// shown (black skin in play); before it, 0 to 2 % in most runs.
 fn show_uploaded() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_SHOW_UPLOADED").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SHOW_UPLOADED").is_some_and(|v| v == "1"))
 }
 
 /// The host copy of the texture `view` shows, if the title fills it and its

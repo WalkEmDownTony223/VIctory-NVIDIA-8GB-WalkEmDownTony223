@@ -141,6 +141,10 @@ enum Command {
         /// Only the pipelines earlier runs drew with.
         #[arg(long)]
         used: bool,
+        /// Only compute pipelines. The title waits for one it meets for the
+        /// first time, seconds each: made ahead, those waits go.
+        #[arg(long)]
+        compute: bool,
         /// (What the processes it starts are given.)
         #[arg(long, hide = true)]
         these: Option<String>,
@@ -241,7 +245,7 @@ fn main() -> Result<()> {
         }
         Command::Shaders { paths, jobs, list } => translate::precompile(paths, jobs, list),
         #[cfg(windows)]
-        Command::Warm { jobs, limit, again, used, these } => warm::run(jobs, limit, again, used, these),
+        Command::Warm { jobs, limit, again, used, compute, these } => warm::run(jobs, limit, again, used, compute, these),
         Command::Run {
             exe,
             unimplemented,
