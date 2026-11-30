@@ -7,7 +7,7 @@ tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title nat
 |---|---|
 | Score | **72.5%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
-| Picture | Much closer than at the start; a brown haze in some rooms, textures popping in, and some one-frame shadow errors left |
+| Picture | Much closer than at the start; a brown haze in some rooms (a setting thins it), textures popping in or black right after scene changes, and some one-frame shadow errors left |
 | How far | The prologue was played into Chapter 1 in a test run |
 | Stability | No failure in the 17 test runs since the last crash fix; only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
@@ -134,8 +134,8 @@ Series S profile, which renders below the output size and upscales.
 | Most black and dark red surfaces gone in the tested places | Textures are packed into the empty space of the card's texture blocks |
 | Characters' mouths move | 16-bit buffer accesses keep their bits |
 | Speckled skin on arms gone | A character's skin textures are uploaded before the game combines them, with changed settings |
-| Brown haze in rooms can be weakened | New setting `VICTORY_HAZE` ([how it was found](docs/nvidia-findings.md#brown-haze-in-the-day-room-2026-11-28)). **It darkens the sky and clouds too**: see [known problems](#known-problems) |
-| Graphics card stays within its memory budget (one test run) | Textures get memory of their own instead of shared blocks (`VICTORY_TEXTURE_POOL=0`, [details](docs/nvidia-findings.md#into-chapter-1-2026-11-29)) |
+| Brown haze in rooms can be weakened, with the sky left alone | Setting `VICTORY_HAZE` thins the fog only where the view ends near ([details](docs/nvidia-findings.md#texture-speed-memory-and-the-haze-fix-2026-11-29)) |
+| Graphics card stays within its memory budget and textures arrive far sooner than without shared blocks (one test run each) | Shared texture blocks capped at 2 GB (`VICTORY_POOL_CAP_MB=2048`, [details](docs/nvidia-findings.md#texture-speed-memory-and-the-haze-fix-2026-11-29)) |
 | All compute programs met in these tests run on a 32-lane card | Wave64 programs rewritten for 32 lanes, with other shader fixes from other forks ([night of 2026-11-29](docs/nvidia-findings.md#night-of-2026-11-28-to-29)) |
 | Walls, window frames and bunk no longer left black for a whole run (seen in 4 of about 60 test runs before) | Textures of 64 KB or less, the colour palettes among them, are loaded even on a full card ([details](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
@@ -149,8 +149,9 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Problem | Notes |
 |---|---|
 | No ray tracing | Left off |
-| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE` weakens it, but at 0.15 also takes 85% of the sky's and clouds' light, so it is **no longer recommended** |
-| Textures popping in during cutscenes (seen by the player) | The card stood over its memory budget with shared texture blocks; with them off it did not in one run. Not yet judged by eye |
+| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light. Off unless set |
+| Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; not judged by eye |
+| A guard drawn in the wrong clothes | Seen in one run with the memory saver (`VICTORY_RESIDENCY=1`) on, not in a repeat without it; cause not proven, saver left off |
 | Some drawing skipped for a few seconds at a scene change | Temporary descriptor slots ran out (one of two long runs on 2026-11-29, and one on 2026-11-28) |
 | Wet-looking floors, glowing eyes and glasses indoors | Happens with `VICTORY_AMBIENT_SPECULAR` off: keep it at 1 |
 | Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |

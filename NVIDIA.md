@@ -29,7 +29,10 @@ Test machine and frame rates: [README](README.md#results).
 | Screenshots can carry the numbers overlay; the flash recorder sees the picture shown (diagnostics, 2026-11-29) | original | for finding faults |
 | Textures of 64 KB or less, colour palettes among them, are made on a full card (`VICTORY_TINY_TEXTURE_KB`, 2026-11-29) | original | fixes walls, window frames and bunk drawn black in some launches ([findings](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | The replay can fill a range of texture slots from another; the flash recorder can be switched on while the game runs (diagnostics, `VICTORY_POP_WHILE`, 2026-11-29) | original | for finding faults |
-| `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set) | original | weakens the brown haze, but darkens the sky and clouds as much (found 2026-11-29) |
+| `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set); since 2026-11-29 only where the view ends within 40 m, all of it from 120 m on | original | weakens the brown haze without darkening the sky |
+| `VICTORY_POOL_CAP_MB=<n>`: a limit on the shared texture blocks (2026-11-29) | original | within the card's memory, textures shown far sooner than without blocks |
+| `VICTORY_CARD_STEPS_LEARN=1` (off): fills wait where the title writes a constant buffer after sending (2026-11-29) | ported | reported to end stretched characters; here about a quarter slower (21.9 against 29 fps), so off |
+| `VICTORY_CHARACTER_WAIT=1` (off): skinned meshes wait for their pipelines (2026-11-29) | ported | not measured here |
 | Scripted keys can press the mouse buttons (`LMB`, `RMB`, with `VICTORY_KBM_GTA`); the replay takes slot replacements from a file (`@<file>`) (2026-11-29) | original | test runs got through the robbery; finds surfaces drawn from missing textures |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
@@ -62,6 +65,7 @@ VICTORY_LEAVE_OUT=02384a60fda6f2d0
 VICTORY_MAP_THREADS=1
 VICTORY_PIPELINE_BOOK=1
 VICTORY_PLACED_ORDER=1
+VICTORY_POOL_CAP_MB=2048
 VICTORY_POOL_BLOCK_MB=16
 VICTORY_POOL_FULLEST=1
 VICTORY_POOL_NO_GROW=1
@@ -74,7 +78,6 @@ VICTORY_SMALL_TEXTURE_KB=0
 VICTORY_STALE_TEXTURES=0
 VICTORY_SYNC_FINE=1
 VICTORY_TEXTURE_NO_WAIT=0
-VICTORY_TEXTURE_POOL=0
 VICTORY_THIN=1
 VICTORY_TITLE_PRIORITIES=0
 VICTORY_UPLOAD_AHEAD=1
@@ -89,12 +92,15 @@ VICTORY_WIDE_BACK=1
 the tiny-texture rule (added 2026-11-29): without that rule this setting drew walls black in some
 launches.
 
-`VICTORY_TEXTURE_POOL=0` (added 2026-11-29) gives each texture memory of its own: with the shared
-blocks the 8 GB card stood over its budget through the prologue. The frame rates above were
-measured with the blocks on.
+`VICTORY_POOL_CAP_MB=2048` (added later on 2026-11-29) caps the shared texture blocks. An earlier
+version of this page recommended `VICTORY_TEXTURE_POOL=0` (no blocks) instead; **that made textures
+show seconds late** and is replaced. The frame rates above were measured with uncapped blocks.
 
-`VICTORY_HAZE` (0 to 1) thins the brown haze in the day room, but it also darkens the sky and
-clouds by the same share, so it is not part of these settings.
+For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
+between 0 and 1). Builds before the later fix of 2026-11-29 darken the sky and clouds with it.
+
+`VICTORY_RESIDENCY=1` (smaller memory budgets) ran a little faster here, but a guard wore the wrong
+clothes in the one prison run with it, so it is left off.
 
 The five renderer ports were on too (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`,
 `_GUARD`, `_JOURNAL`, each `=1`), and `VICTORY_KBM_GTA=1` gives keyboard and mouse.

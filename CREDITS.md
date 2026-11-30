@@ -106,6 +106,8 @@ commit or open pull request number there, and from other forks:
 | [Pull request 892](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/892), a port of DoubleGhosty/cool_fox d9f3ea6f8 | kibagami-nc, from DoubleGhosty | the ocean's height map is tiled when read back |
 | [Pull requests 902](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/902) and [903](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/903) | wildheathen | texture layouts: mips in the tail, modes the console does not allow |
 | [Pull request 1285](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1285) | ghptc | byte and halfword loads from constant buffers keep their width and sign |
+| trustno1-coder/VIctory-NVIDIA commit fc0a4836 | Jake, after AvatarManz pull request 434 | late-write learning for card steps (off) |
+| trustno1-coder/VIctory-NVIDIA commit 8622dc37 | 101Leafy | skinned pipelines waited for (off) |
 
 Written for this fork (night of 2026-11-29): the 12 s cap on waits for compute pipelines,
 keeping a moved texture on screen for up to two frames, the numbers overlay in screenshots, the
@@ -113,7 +115,8 @@ flash recorder reading the shown picture, and the fix for timed screenshots.
 
 Written for this fork (2026-11-29): tiny textures made on a full card, which fixes walls drawn
 black in some launches; ranges of texture slots in the replay; the flash recorder switched on by a
-file; later the same day, mouse buttons in scripted keys and slot replacements read from a file.
+file; later the same day, mouse buttons in scripted keys and slot replacements read from a file,
+the haze pass reading distances so the sky keeps its light, and the limit on texture blocks.
 
 Written for this fork: a gray stand-in for textures not loaded yet (off), skin and clothing
 assembly waiting for its textures, a report of empty texture slots in recorded frames, a fix to

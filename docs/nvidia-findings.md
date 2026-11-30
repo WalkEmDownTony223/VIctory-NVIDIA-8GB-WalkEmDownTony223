@@ -8,6 +8,53 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Texture speed, memory and the haze fix (2026-11-29)
+
+**Haze that spares the sky.** The image `VICTORY_HAZE` thins also holds the sky's and clouds'
+light. The pass now reads the distance along the view that the gathering program marches to (the
+second channel of its two-channel float texture) and keeps the setting's share where
+the view ends within 40 m, all of the light from 120 m on, rising between the two. In test runs the
+day room was clear, the boat's clouds bright and the sky through the cell window kept.
+
+**Textures.** Giving every texture memory of its own (`VICTORY_TEXTURE_POOL=0`, recommended here
+for a few hours) made textures show late. On this PC making one takes about 0.2 to 0.3 ms, making
+it resident about 0.27 ms and waiting until it is mapped about 0.12 ms; a piece of a shared block
+takes about 0.005 ms. Without a limit the blocks grew to about 4 GB,
+up to half of it empty, and the card stood over its budget. `VICTORY_POOL_CAP_MB` limits them; textures that fit in none get memory of
+their own.
+
+| From a new game to the day room | Texture shown after (mean) | Memory log lines over budget | Lines with room for new textures |
+|---|---|---|---|
+| Blocks, no limit | 169 ms | 109 of 119 | 7 of 119 |
+| No blocks | 2,154 ms | 0 of 58 | 49 of 58 |
+| Limit 3,072 MB | 267 ms | 0 of 61 | 15 of 61 |
+| **Limit 2,048 MB** | **484 ms** | **0 of 56** | **49 of 56** |
+
+| Boat from a Chapter 1 save | Texture shown after (mean) | Frame rate |
+|---|---|---|
+| Blocks, no limit | 62 ms | 25.8 fps |
+| Limit 3,072 MB | 157 ms | 28.2 fps |
+| **Limit 2,048 MB** | **135 ms** | **26.3 fps** |
+
+"Texture shown after" counts textures whose memory was already there when the game asked for them.
+One run each line; frame rates differ by a few percent between identical runs. Whether black or late
+textures show less often on screen has not been judged by eye.
+
+**Memory on open water**, one or two runs each: with blocks 25.9 and 27.1 fps, 23.3 GB committed,
+card at 7.2 GB; without blocks 28.3 fps, 21.7 GB, 6.2 GB; without blocks and with the memory saver
+(`VICTORY_RESIDENCY=1`) 29.0 and 29.5 fps, 21.3 GB, 6.1 GB. In the one prison run with the saver the
+guard wore yellow trousers and a dark vest instead of the grey uniform; a repeat without it looked
+normal. The saver is left off.
+
+**From other forks.** Two changes from
+[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) are in the code,
+both off: late-write learning for card steps (about a quarter slower here) and waiting for skinned
+pipelines. Its larger default of temporary descriptor slots on capped cards was **not** taken: this
+title uses view slots up to 737,855, which that default would cut off.
+
+**Seen, not explained:** packages in a car boot drawn solid black in the first frames after a scene
+change, while thousands of textures still waited for the game's own loading.
+
 ## Into Chapter 1 (2026-11-29)
 
 Two long test runs from a new game (diagnostics build, keys scripted and checked against
@@ -19,11 +66,10 @@ second run had the reflection stand-in switched off, to compare.
 
 **What the player saw in it, and why**
 
-- **Clouds far too dark.** Cause: `VICTORY_HAZE`. The image it thins also holds the light of the
+- **Clouds far too dark** (fixed later that day, [see above](#texture-speed-memory-and-the-haze-fix-2026-11-29)). Cause: `VICTORY_HAZE`. The image it thins also holds the light of the
   sky: in a recorded frame the sky's texels held 4 to 6 where the dim cell's held under 0.01, and
-  at 0.15 they were cut to 15%. A run without it drew bright clouds. **It is no longer
-  recommended**; without it the day room's brown haze returns. A version that leaves the sky and
-  far things alone is not written yet.
+  at 0.15 they were cut to 15%. A run without it drew bright clouds. **It was not
+  recommended until that fix**; without the setting the day room's brown haze returns.
 - **Wet-looking floors and glowing eyes, glasses and lamps.** These came with the reflection
   stand-in off; the same places with it on looked normal. Keep `VICTORY_AMBIENT_SPECULAR=1`.
 - **Textures popping in and choppy cutscenes.** The card stood over its memory budget for most of
