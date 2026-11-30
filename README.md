@@ -155,7 +155,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | No ray tracing | Left off |
 | Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light. Off unless set |
 | Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; [later fixes](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29) not judged by eye |
-| A guard drawn in the wrong clothes | Seen in one run with the memory saver (`VICTORY_RESIDENCY=1`) on, not in a repeat without it; cause not proven, saver left off |
+| A guard drawn in the wrong clothes | Seen once with the memory saver (`VICTORY_RESIDENCY=1`) on, not in two prison runs with it on 2026-11-30; cause not proven, the saver is now part of the settings ([details](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)) |
 | Some drawing skipped for a few seconds at a scene change | Temporary descriptor slots ran out (one of two long runs on 2026-11-29, and one on 2026-11-28) |
 | Wet-looking floors, glowing eyes and glasses indoors | Happens with `VICTORY_AMBIENT_SPECULAR` off: keep it at 1 |
 | Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |

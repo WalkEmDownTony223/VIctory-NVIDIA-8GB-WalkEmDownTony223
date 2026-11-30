@@ -8,6 +8,31 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Memory saver and speed settings (2026-11-30)
+
+**Memory saver on.** `VICTORY_RESIDENCY=1` against the same settings without it, two pairs of runs
+from one boat view and two pairs from a new game through the prison (diagnostics build; one value
+per run; frame rates over busy frame lines):
+
+| | Without | With |
+|---|---|---|
+| Boat view, frames a second | 27.4, 26.6 | 28.8, 29.3 |
+| Boat view, memory committed (GB) | 21.5, 21.7 | 21.3, 20.3 |
+| Boat view, card memory in use (MB) | 7,151, 7,142 | 7,026, 6,873 |
+| Prison, frames a second | 26.7, 27.6 | 28.0, 28.9 |
+| Prison, memory committed (GB) | 22.5, 22.6 | 21.0, 21.0 |
+| Prison, card memory in use (MB) | 7,024, 6,957 | 6,967, 6,828 |
+
+On average textures arrived about as soon; in both prison runs with it the slowest 1 % took longer
+(under 16 seconds against under 8). The guard and prisoners looked right in both. In one run on
+2026-11-29 with it a guard wore the wrong clothes; the cause is not known. The boat view runs used a
+test build that also had the texture limit change described below as not taken, on both sides.
+
+**Speed settings with no gain.** Switched on and off during a run, from one boat view (about 37 ms a
+frame): `VICTORY_ASK_SPREAD`, `VICTORY_UP_QUEUE`, `VICTORY_JOIN_BARRIERS`, `VICTORY_ASK_NORESET` and
+`VICTORY_COPY_BESIDE` changed nothing; `VICTORY_LANE_CORE=1` was about 1.7 ms a frame slower. All
+stay off.
+
 ## White water traced (2026-11-30)
 
 A frame recorded while the sea drew white replays white offline. The water's colour is painted

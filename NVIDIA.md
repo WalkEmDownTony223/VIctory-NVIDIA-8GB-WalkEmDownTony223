@@ -80,6 +80,7 @@ VICTORY_POOL_NO_GROW=1
 VICTORY_RAW_VIEW_CLAMP=0
 VICTORY_RELAY=2
 VICTORY_RELAY_COPY=1
+VICTORY_RESIDENCY=1
 VICTORY_SHOW_AFTER=1
 VICTORY_SLOT_CHUNKS=1
 VICTORY_SMALL_TEXTURE_KB=0
@@ -107,8 +108,9 @@ show seconds late** and is replaced. The frame rates above were measured with un
 For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
 between 0 and 1). Builds before the later fix of 2026-11-29 darken the sky and clouds with it.
 
-`VICTORY_RESIDENCY=1` (smaller memory budgets) ran a little faster here, but a guard wore the wrong
-clothes in the one prison run with it, so it is left off.
+`VICTORY_RESIDENCY=1` (smaller memory budgets, added 2026-11-30) uses less memory and ran a little
+faster here. A guard wore the wrong clothes in one prison run with it; two later prison runs looked
+right. Leave it out if you see that ([measurements](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)).
 
 The five renderer ports (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`, `_GUARD`,
 `_JOURNAL`) are **not** part of these settings. An earlier version of this page said they were on;
