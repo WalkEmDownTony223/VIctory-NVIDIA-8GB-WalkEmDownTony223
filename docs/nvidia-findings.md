@@ -8,6 +8,43 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Smaller textures before refusals, and a longer play (2026-11-29)
+
+**The play.** About 18 minutes from a Chapter 1 save (release build, RTX 4060 Ti 8 GB), through the
+boat into the swamp until the character died. The player saw: skin and legs drawn black, black walls
+and tyres, faulty textures through the binoculars, a lower frame rate (median 20 fps in the busy
+lines), spells of "not responding", and water near the boat drawn solid white.
+
+**What the log showed**
+
+- The card was out of texture room: "room for new textures: no" in 95 of 197 memory lines, the 2 GB
+  of shared blocks nearly full, 6.3 of 6.9 GB in use.
+- 486 of 1,045 steps that assemble a character's skin read a texture that was not there.
+- 23 stalls of more than a second, 86 seconds in all, the longest about 5; most while graphics
+  programs were built for the first time (457 in the play). They are kept for later launches.
+- The processor's preparation took 23 to 34 ms of frames of 38 to 59 ms (medians by load).
+
+**A cause of the black surfaces, fixed.** Textures were refused from 90% of the budget but made
+smaller only from 92%, so refusals held the card under 92% and full-size textures kept being
+refused (84 of the 95 lines stood at 90 to 92%). They are now made no larger than 512 pixels from
+85% and 256 from 90%, and grow back three points lower. `VICTORY_TEXTURE_SHRINK=0` is the old way.
+
+| Chapter 1 boat start, 330 s, one run each | Before | With the change |
+|---|---|---|
+| Askings on a full card that no free part of a block could take | 23,869 | 8,824 |
+| Skin assembly steps that read a missing texture | 83 of 164 | 36 of 128 |
+| Texture shown after (mean) | 263 ms | 170 ms |
+| Median frame rate | 26.8 | 26.0 |
+
+Some blur in crowded places is the price; the size limit changed 16 times in six minutes in one
+run. **The swamp was not reached by the test runs**, so whether the black surfaces seen there are
+gone is not known.
+
+**White water, cause unknown.** In two test runs it covered the near water as the boat drive began
+and cleared after about ten seconds; one of them was a run from before the texture upload fixes described below.
+Leaving out the two water-light programs (`5dc3b25986622949`, `6f225b641c5b0708`) turned the water
+dark blue, which looks wrong, and the one run did not show whether it stops the white.
+
 ## Texture upload and second-view fixes (2026-11-29)
 
 Four changes against wrong, noisy or black textures:
