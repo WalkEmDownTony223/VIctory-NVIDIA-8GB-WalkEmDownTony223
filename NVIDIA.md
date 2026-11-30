@@ -31,8 +31,9 @@ Test machine and frame rates: [README](README.md#results).
 | The replay can fill a range of texture slots from another; the flash recorder can be switched on while the game runs (diagnostics, `VICTORY_POP_WHILE`, 2026-11-29) | original | for finding faults |
 | `VICTORY_HAZE=<0 to 1>`: the share of a room fog's light that is kept (off unless set); since 2026-11-29 only where the view ends within 40 m, all of it from 120 m on | original | weakens the brown haze without darkening the sky |
 | `VICTORY_POOL_CAP_MB=<n>`: a limit on the shared texture blocks (2026-11-29) | original | within the card's memory, textures shown far sooner than without blocks |
+| `victory warm --compute` builds every compute pipeline the title has ever created (runs with `VICTORY_PIPELINE_BOOK=1` list them), ahead of play (2026-11-29) | original | meant to cut the freezes when an area first needs one; the effect is not measured yet |
 | Streamed textures are made no larger than 512 pixels from 85% of the memory budget and 256 from 90% (`VICTORY_TEXTURE_SHRINK`, on; 2026-11-29) | original | fewer black surfaces on a full card, more blur |
-| A texture slot waits for the texture's first upload (`VICTORY_SHOW_UPLOADED`, on; 2026-11-29) | ported | a plain stand-in for a moment instead of what the memory held before |
+| A texture slot waits for the texture's first upload (`VICTORY_SHOW_UPLOADED=1`; **off** since late 2026-11-29: it caused black skin) | ported | do not turn on for this title |
 | The list that copies into a texture keeps its own upload of it (`VICTORY_WRITER_UPLOAD`, on; 2026-11-29) | ported | the case did not come up in the test runs here |
 | The game's copies into a texture also reach views placed over the same memory (`VICTORY_PLACED_COPIED`, on; 2026-11-29) | ported, rewritten | such views were found in a test run; meant for faces in noise or without make-up |
 | `VICTORY_PARTIAL_WRITTEN=1`: a partly loaded texture is read again the frame after the game writes it (2026-11-29) | ported | not measured separately |

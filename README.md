@@ -140,7 +140,8 @@ Series S profile, which renders below the output size and upscales.
 | Walls, window frames and bunk no longer left black for a whole run (seen in 4 of about 60 test runs before) | Textures of 64 KB or less, the colour palettes among them, are loaded even on a full card ([details](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29)) |
 | Fewer textures and characters blinking black for one frame | A texture the game moves stays on screen for up to two frames while its new copy is made |
 | Fewer textures and skin pieces missing on a full card (one test run each way) | Textures are made smaller from 85% of the memory budget, before they are refused at 90% ([details](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29)) |
-| Textures are no longer shown before their first upload, and the game's copies reach second views of a texture (not yet judged by eye) | Four fixes, ported and rewritten from other forks ([details](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29)) |
+| The game's copies into a texture reach second views of it, and two smaller upload fixes (not yet judged by eye) | Ported and rewritten from other forks ([details](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29)). A fourth was [turned off again](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29) |
+| Black skin from skin and clothing assembly reading textures not shown yet | The ported fix that caused it is off ([correction](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29)) |
 | Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
@@ -158,7 +159,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Wet-looking floors, glowing eyes and glasses indoors | Happens with `VICTORY_AMBIENT_SPECULAR` off: keep it at 1 |
 | Grainy edges where shadows fall on clothes | Probably noise in soft shadows on moving characters; not shown to be a fault ([details](docs/nvidia-findings.md#grainy-dark-patches-on-clothes-2026-11-28)) |
 | Broken or stretched shapes that flicker | Seen less lately; not confirmed cured |
-| Black skin, legs, walls and tyres in a busy area (seen by the player) | The card ran out of texture room; [a fix](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29) cut the shortage in a test run but the busy area has not been replayed with it |
+| Black walls and tyres in a busy area (seen by the player, with black skin) | The card ran out of texture room; [a fix](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29) cut the shortage in a test run but the busy area has not been replayed. The black skin had [another main cause](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29) |
 | Water near the boat drawn solid white | Seen by the player and in two test runs, not in most; cause unknown ([details](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29)) |
 | Freezes of up to about 5 seconds, "not responding" | Mostly graphics programs built the first time an area needs them ([details](docs/nvidia-findings.md#smaller-textures-before-refusals-and-a-longer-play-2026-11-29)) |
 | Black or dark red surfaces when the 8 GB card runs out of room | Mostly cured in the tested places ([details](docs/nvidia-findings.md#empty-space-in-texture-blocks-2026-11-28)); the [black walls](docs/nvidia-findings.md#black-walls-in-some-launches-2026-11-29) of some launches fixed 2026-11-29 |

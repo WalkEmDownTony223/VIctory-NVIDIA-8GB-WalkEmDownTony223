@@ -8,6 +8,23 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Correction: a ported fix caused black skin (2026-11-29)
+
+The log counts, for the steps that assemble a character's skin and clothing, how many sample a
+texture that is not shown yet.
+
+| Test runs | Steps reading a missing texture |
+|---|---|
+| Before the texture upload ports below | mostly 0 to 2%, a few up to 7% |
+| Every run with them on | 19 to 68% (486 of 1,045 in the longer play) |
+| Five boat runs with `VICTORY_SHOW_UPLOADED=0` | **0 of 768** |
+
+So holding a slot until its texture's first upload had run (`VICTORY_SHOW_UPLOADED`) broke skin
+assembly, which reads such slots. It is now off unless set to 1. The statements here that the four
+ports showed no new fault were wrong: the count was there and was not looked at. The black skin in
+the longer play below came mainly from this, not only from the full card. The other three changes
+stay on.
+
 ## Smaller textures before refusals, and a longer play (2026-11-29)
 
 **The play.** About 18 minutes from a Chapter 1 save (release build, RTX 4060 Ti 8 GB), through the
@@ -49,7 +66,8 @@ dark blue, which looks wrong, and the one run did not show whether it stops the 
 
 Four changes against wrong, noisy or black textures:
 
-1. **A slot waits for its texture's first upload** (`VICTORY_SHOW_UPLOADED`, on). Before, a draw
+1. **A slot waits for its texture's first upload** (`VICTORY_SHOW_UPLOADED`; **later turned off**,
+   [see the correction](#correction-a-ported-fix-caused-black-skin-2026-11-29)). Before, a draw
    could read a texture whose contents had not arrived, and find what its memory held before. From
    [miranda](https://github.com/OBERON-gg/miranda), whose author saw speckled walls from it.
 2. **The list that copies into a texture keeps its own upload** (`VICTORY_WRITER_UPLOAD`, on).
