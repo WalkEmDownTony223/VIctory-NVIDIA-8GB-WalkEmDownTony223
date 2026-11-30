@@ -92,15 +92,10 @@ cargo test -p victory-hle --locked modules::dstorage::tests -- --test-threads=1
 cargo clippy -p victory-formats --all-targets --locked -- -D warnings
 ```
 
-To reproduce the generated cases, obtain `tests/fixtures/bcpack-standalone.txt`
-from the Mandy revision above into a directory outside this repository, then:
-
-```powershell
-python tools/gen_bcpack_goldens.py --fixture <outside-repo-fixture> --check
-```
-
-Omit `--check` to regenerate the Rust test inputs. The source fixture's expected
-outputs must not be replaced with output from this decoder.
+The script that generated the cases, `tools/gen_bcpack_goldens.py`, is in
+[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) at 84bd61e2 and
+is not included here (this repository's file policy does not take scripts of that kind). The
+expected outputs must not be replaced with output from this decoder.
 
 ## Scope and overlap
 
