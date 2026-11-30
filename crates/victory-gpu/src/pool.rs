@@ -68,6 +68,33 @@ fn fullest_first() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_POOL_FULLEST").is_some_and(|v| v == "1"))
 }
 
+/// The most bytes of blocks of textures (`VICTORY_POOL_CAP_MB`; unset or 0:
+/// no limit but the card's). Past it a texture that fits in no block is an
+/// allocation of its own. Blocks go back only when empty, so what a busy
+/// scene made stays half used: on an 8 GB card 4,064 MiB of blocks held
+/// 2,100 MiB of textures and the card stood over its budget. With no blocks
+/// at all it stayed within it, but each texture took 600 us instead of 5
+/// (made, made resident and waited for), and textures showed seconds late.
+fn cap_bytes() -> u64 {
+    static BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BYTES.get_or_init(|| {
+        let mb = std::env::var("VICTORY_POOL_CAP_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+        cap_of(mb)
+    })
+}
+
+fn cap_of(mb: Option<u64>) -> u64 {
+    match mb {
+        None | Some(0) => u64::MAX,
+        Some(mb) => mb.saturating_mul(1 << 20),
+    }
+}
+
+/// Whether one more block than the `have` there are stays within `cap` bytes.
+fn within_cap(have: usize, block: u64, cap: u64) -> bool {
+    (have as u64 + 1).saturating_mul(block) <= cap
+}
+
 /// Whether [`GROW`] is heeded (`VICTORY_POOL_NO_GROW=1`; off by default).
 fn no_grow() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -789,8 +816,18 @@ pub(crate) unsafe fn texture(
     }
     let mut textures = lock(&TEXTURES);
     textures.fullest = fullest_first();
+    // (Counted before the pool is borrowed for the cut; a block made ahead in
+    // the same call may put it one over.)
+    let have = textures.blocks();
     let taken = textures.take_ripe(info.SizeInBytes, info.Alignment.max(1), now(), Ripe::now(), || {
         if !GROW.load(Ordering::Relaxed) && no_grow() || crate::resource::blocks_only() {
+            return None;
+        }
+        if !within_cap(have, block_bytes(), cap_bytes()) {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::info!(blocks = have, "the texture blocks are at their limit: further textures that fit in none get memory of their own (VICTORY_POOL_CAP_MB)");
+            });
             return None;
         }
         let desc = D3D12_HEAP_DESC {
@@ -856,6 +893,17 @@ pub(crate) unsafe fn texture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocks_are_made_up_to_the_cap() {
+        let block = 16 << 20;
+        assert_eq!(cap_of(None), u64::MAX);
+        assert_eq!(cap_of(Some(0)), u64::MAX);
+        assert_eq!(cap_of(Some(3072)), 3072 << 20);
+        assert!(within_cap(0, block, cap_of(None)));
+        assert!(within_cap(191, block, cap_of(Some(3072))));
+        assert!(!within_cap(192, block, cap_of(Some(3072))));
+    }
 
     #[test]
     fn a_fit_is_found_only_in_a_free_part_large_enough() {

@@ -113,10 +113,13 @@ pub(crate) const AIR: (u8, u32) = (1, 32);
 /// (R16G16B16A16_FLOAT, half the picture's size).
 pub(crate) const HAZE: (u8, u32) = (1, 128);
 
-/// The share of the light the fog adds along the view that is kept
-/// (`VICTORY_HAZE=<0 to 1>`; unset or 1: all of it, as the title has it).
-/// Without rays the probes hold the sky's light indoors too, and rooms with
-/// fog get a brown veil; [`air`] does not reach this part of it.
+/// The share of the light the fog adds along the view that is kept where the
+/// view ends near (`VICTORY_HAZE=<0 to 1>`; unset or 1: all of it, as the
+/// title has it). Without rays the probes hold the sky's light indoors too,
+/// and rooms with fog get a brown veil; [`air`] does not reach this part of
+/// it. The same image holds the light of the sky and its clouds, so all of
+/// it is kept from [`HAZE_FAR`] metres on: thinned everywhere, clouds went
+/// dark.
 fn haze() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| parse_haze(&std::env::var("VICTORY_HAZE").unwrap_or_default()))
@@ -130,11 +133,33 @@ pub(crate) fn haze_on() -> bool {
     haze() < 1.0
 }
 
+/// A gathering program ran whose distances were not found, so its fog is left
+/// as it is (said once).
+pub(crate) fn note_no_distances() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::warn!("a fog gathering program binds no distances of its size: not thinned (VICTORY_HAZE)"));
+}
+
+/// Distances in metres: views that end nearer than the first keep [`haze`]'s
+/// share of the fog's light, ones that end farther than the second all of it,
+/// and between the two it rises. The opening's rooms and corridors end within
+/// the first.
+pub(crate) const HAZE_NEAR: f32 = 40.0;
+pub(crate) const HAZE_FAR: f32 = 120.0;
+
 /// Takes [`haze`]'s share of the fog's light in `image`, in `list` with the
-/// view heap set and the image in unordered access; once a frame, after the
-/// gathering and before the title reads it. Replaces the list's compute root
-/// signature and pipeline; false if it recorded nothing.
-pub(crate) fn thin_haze(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, size: [u32; 2]) -> bool {
+/// view heap set, the image in unordered access and `ahead` (the image's
+/// size; its second channel each texel's distance along the view in metres,
+/// the sky very far) readable by compute shaders; once a frame, after the
+/// gathering and
+/// before the title reads it. Replaces the list's compute root signature and
+/// pipeline; false if it recorded nothing.
+pub(crate) fn thin_haze(
+    list: &HostList,
+    image: D3D12_GPU_DESCRIPTOR_HANDLE,
+    ahead: D3D12_GPU_DESCRIPTOR_HANDLE,
+    size: [u32; 2],
+) -> bool {
     if !haze_on() {
         return false;
     }
@@ -148,6 +173,8 @@ pub(crate) fn thin_haze(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, siz
     list.keep(&pass.stats);
     let mut words = [0u32; 15];
     words[0] = haze().to_bits();
+    words[1] = HAZE_NEAR.to_bits();
+    words[2] = HAZE_FAR.to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the view set; the title's gathering
     // programs wrote the image through it and nothing has read it since;
@@ -156,7 +183,7 @@ pub(crate) fn thin_haze(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, siz
         uav_barrier(l);
         l.SetComputeRootSignature(&pass.root);
         l.SetComputeRoot32BitConstants(0, 15, words.as_ptr().cast(), 0);
-        l.SetComputeRootDescriptorTable(1, image);
+        l.SetComputeRootDescriptorTable(1, ahead);
         l.SetComputeRootDescriptorTable(2, image);
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
         l.SetComputeRootUnorderedAccessView(4, pass.points.GetGPUVirtualAddress());
@@ -459,15 +486,24 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
 
 #ifdef HAZE
 RWTexture2D<float4> fog : register(u0);
-// The light the fog adds along each view ray: `level` of it is kept.
+Texture2D<float2> ends : register(t0);
+// The light the fog adds along each view ray: `level` of it is kept where the
+// view ends near (`constant` metres), all of it where it ends far (`strength`
+// metres) or in the sky. Of a texel's distance and its four neighbours' the
+// farthest counts: at a cloud's or a window's edge the light stays.
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
 void thin_haze(uint3 at : SV_DispatchThreadID) {
     uint w, h;
     fog.GetDimensions(w, h);
     if (at.x >= w || at.y >= h) return;
+    int2 q = int2(at.xy);
+    // (A texel past the edge reads as 0, near: it changes no maximum.)
+    float end = max(max(ends.Load(int3(q, 0)).g, max(ends.Load(int3(q + int2(1, 0), 0)).g, ends.Load(int3(q - int2(1, 0), 0)).g)),
+                    max(ends.Load(int3(q + int2(0, 1), 0)).g, ends.Load(int3(q - int2(0, 1), 0)).g));
+    float kept = lerp(level, 1.0, smoothstep(constant, strength, end));
     float4 c = fog[at.xy];
-    fog[at.xy] = float4(c.rgb * level, c.a);
+    fog[at.xy] = float4(c.rgb * kept, c.a);
 }
 #endif
 

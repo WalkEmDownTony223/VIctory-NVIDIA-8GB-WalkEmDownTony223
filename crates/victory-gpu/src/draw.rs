@@ -570,6 +570,19 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
     live.iter().map(|s| (s.id(), s.buffer.clone())).collect()
 }
 
+/// The fog's light a gathering program wrote: the view heap its views are in,
+/// the image (its view there, its size, the title's texture), and the
+/// distances along the view it marched to (their view and texture).
+#[derive(Clone, Copy)]
+struct GatheredFog {
+    heap: usize,
+    image: D3D12_GPU_DESCRIPTOR_HANDLE,
+    size: [u32; 2],
+    texture: usize,
+    ahead: D3D12_GPU_DESCRIPTOR_HANDLE,
+    ahead_texture: usize,
+}
+
 /// What one title list has set, and what its host list was last given.
 #[derive(Default)]
 pub(crate) struct State {
@@ -619,9 +632,8 @@ pub(crate) struct State {
     /// into the view heap.
     ambient_tables: Vec<(u8, u32)>,
     /// The fog's light a gathering program last wrote, for
-    /// `crate::ambient::thin_haze`: the view heap it is in, its view there,
-    /// its size and the title's texture.
-    gathered_fog: std::cell::Cell<Option<(usize, D3D12_GPU_DESCRIPTOR_HANDLE, [u32; 2], usize)>>,
+    /// `crate::ambient::thin_haze`.
+    gathered_fog: std::cell::Cell<Option<GatheredFog>>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -3600,21 +3612,27 @@ impl State {
         if p.stages.first().and_then(|s| s.shader.ambient) != Some(crate::ambient::Role::Reconstruct) {
             return;
         }
-        let Some((heap, image, size, texture)) = self.gathered_fog.take() else {
+        const COMPUTE_READ: u32 = 0x40;
+        let Some(fog) = self.gathered_fog.take() else {
             return;
         };
-        let Some(before) = list.state_of(texture as This) else {
+        let (Some(before), Some(ahead_before)) = (list.state_of(fog.texture as This), list.state_of(fog.ahead_texture as This)) else {
             return;
         };
-        if heap != self.heaps[0] {
+        if fog.heap != self.heaps[0] {
             return;
         }
-        crate::list::ensure_state(list, texture as This, UNORDERED_ACCESS);
-        if crate::ambient::thin_haze(list, image, size) {
+        crate::list::ensure_state(list, fog.texture as This, UNORDERED_ACCESS);
+        // (A state it may be read in is kept: unordered access and the like
+        // do not combine with a read state.)
+        let read = if ahead_before & COMPUTE_READ != 0 { ahead_before } else { COMPUTE_READ };
+        crate::list::ensure_state(list, fog.ahead_texture as This, read);
+        if crate::ambient::thin_haze(list, fog.image, fog.ahead, fog.size) {
             self.host_pipeline = 0;
             self.host_roots[1] = 0;
         }
-        crate::list::ensure_state(list, texture as This, before);
+        crate::list::ensure_state(list, fog.ahead_texture as This, ahead_before);
+        crate::list::ensure_state(list, fog.texture as This, before);
     }
 
     /// The stand-in for the indirect light after a dispatch of `p`
@@ -3700,8 +3718,7 @@ impl State {
                 && d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
                 && d.Format.0 == 10
             {
-                let (slot, offset) = crate::ambient::HAZE;
-                let texture = match self.roots_ref(true).get(usize::from(slot)) {
+                let texture_at = |(slot, offset): (u8, u32)| match self.roots_ref(true).get(usize::from(slot)) {
                     Some(Root::Table(table)) => crate::descriptor::view(table + u64::from(offset) * 4)
                         .map(|v| crate::descriptor::host::placed_texture(&v).unwrap_or(v))
                         .and_then(|v| match v {
@@ -3710,7 +3727,36 @@ impl State {
                         }),
                     _ => None,
                 };
-                self.gathered_fog.set(texture.map(|t| (self.heaps[0], image, [d.Width as u32, d.Height], t)));
+                // The distances along the view the program marches to: the
+                // second channel of its two-channel 32-bit float texture of
+                // the image's size (the first says the tile's kind).
+                let size = [d.Width as u32, d.Height];
+                let ahead = t
+                    .used
+                    .iter()
+                    .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
+                    .find_map(|u| {
+                        let at = (u.slot, u.table_offset_dwords);
+                        let (a, handle) = entry(ResourceType::Srv, at)?;
+                        let fits = a.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                            && a.Format.0 == 16
+                            && a.Width == u64::from(size[0])
+                            && a.Height == size[1];
+                        fits.then(|| texture_at(at).map(|texture| (handle, texture))).flatten()
+                    });
+                match (texture_at(crate::ambient::HAZE), ahead) {
+                    (Some(texture), Some((ahead, ahead_texture))) => self.gathered_fog.set(Some(GatheredFog {
+                        heap: self.heaps[0],
+                        image,
+                        size,
+                        texture,
+                        ahead,
+                        ahead_texture,
+                    })),
+                    // Without the distances the sky's light could not be told
+                    // from a room's haze: left as the title has it.
+                    _ => crate::ambient::note_no_distances(),
+                }
             }
             return false;
         }

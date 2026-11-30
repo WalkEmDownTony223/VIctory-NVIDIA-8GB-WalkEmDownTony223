@@ -43,6 +43,9 @@ pub(crate) struct Pending {
     used: AtomicBool,
     /// A pass over the screen ([`GraphicsState::screen_pass`]).
     screen: bool,
+    /// A skinned mesh ([`GraphicsState::skinned`]): a person's skin, hair,
+    /// or body, waited for like a pass over the screen ([`character_wait`]).
+    character: bool,
     /// A dispatch waited for it to its limit ([`compute_limit`]) and gave up:
     /// no later one waits that long again.
     overdue: AtomicBool,
@@ -64,6 +67,7 @@ impl Pending {
         key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
         Pending {
             screen: graphics.as_ref().is_some_and(|g| g.screen_pass()),
+            character: character_wait() && graphics.as_ref().is_some_and(|g| g.skinned()),
             shaders,
             graphics,
             queue_state: AtomicU8::new(NOT_QUEUED),
@@ -77,6 +81,12 @@ impl Pending {
 
     pub(super) fn key(&self) -> &str {
         &self.key
+    }
+
+    /// Whether it goes to the screen list and waits up to the screen's
+    /// budget.
+    fn waits_as_screen(&self) -> bool {
+        (self.screen || self.character) && screens_first()
     }
 
     fn make(&self) {
@@ -426,6 +436,16 @@ fn screens_first() -> bool {
     !screen_budget().is_zero()
 }
 
+/// `VICTORY_CHARACTER_WAIT=1`: draws of skinned meshes wait for their
+/// pipeline as passes over the screen do, instead of being dropped past the
+/// frame's budget. On a cold library a character's body was missing for
+/// seconds while its pipeline was made. Off: they wait as other draws, as
+/// before. (trustno1-coder/VIctory-NVIDIA 8622dc37, by 101Leafy.)
+fn character_wait() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_CHARACTER_WAIT").is_some_and(|v| v == "1"))
+}
+
 /// Pipelines queued and not made yet.
 static WAITING: AtomicU64 = AtomicU64::new(0);
 
@@ -599,7 +619,7 @@ fn shared_budget() -> bool {
 
 /// Waits for `p` while frame `frame` has budget left.
 fn wait(p: &Pending, frame: u64) {
-    let screen = p.screen && screens_first();
+    let screen = p.waits_as_screen();
     let budget = if screen { screen_budget() } else { wait_budget() };
     if budget.is_zero() {
         return;
@@ -722,7 +742,7 @@ impl Queue {
             return None;
         }
         p.queue_state.store(priority, Ordering::Relaxed);
-        if priority == REQUESTED && p.screen && screens_first() {
+        if priority == REQUESTED && p.waits_as_screen() {
             self.screen.push_back(p.clone());
         } else if priority == REQUESTED {
             self.requested.push_back(p.clone());
