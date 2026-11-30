@@ -8,6 +8,30 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## White water traced (2026-11-30)
+
+A frame recorded while the sea drew white replays white offline. The water's colour is painted
+white where a foam amount is high, and that amount comes from a map of the boats' wake foam
+(512x512 texels, about 256 m around the boat). In the recorded frame that map held foam over most of
+its area. **With only that map emptied in the replay, the same frame draws teal water.**
+
+The one program that adds foam to the map is
+`water_interaction_foam:CS_DisturbersContribution` (hash `1a61a99e8379f7d6`), which stamps the boats
+into it. Why the map fills over such a wide area is not known.
+
+`VICTORY_LEAVE_OUT` with that hash keeps the map empty (add it to any hashes already listed). In one
+test run with it the water was clear from the start and the boat still left a wake; the run before,
+without it, began with white water for about 10 seconds. Five later runs without it did not turn
+white either (three of them with a trial fix since dropped), so **how often it prevents the fault is
+not measured**. Cost: boats no longer stamp their foam into that map.
+
+**Tried and not taken: more shared texture memory.** Many textures find no free part of the 2 GB
+of shared blocks while driving. With 2.5 GB they were shown sooner (average 89 to 217 ms against
+155 to 371 ms over four pairs of runs on the water, and 340 to 384 ms against 415 to 519 ms over
+two pairs from a new game). But in the prison the card then stood near 94 % of its budget, and in
+one of the two runs textures were made no larger than 256 px for 96 % of the play, which looks
+blurred. The limit stays at 2 GB.
+
 ## Sky flashes from running out of descriptor slots (2026-11-30)
 
 Recordings of every frame while the boat crashed into the shore showed faults that last one frame:
