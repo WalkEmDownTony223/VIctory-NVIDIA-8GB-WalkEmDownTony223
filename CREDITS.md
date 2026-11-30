@@ -146,6 +146,19 @@ Written for this fork and removed: showing the textures of the skin and clothing
 once. It did not give a correct picture
 ([findings](docs/nvidia-findings.md#dark-red-shiny-clothes-and-broken-walls)).
 
+## Texture decoding (2026-11-30)
+
+The BCPack decoder, its BC2 tables, test cases and notes are taken as they stand in
+[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) at commit
+84bd61e2. Third-party notices: [docs/bcpack-third-party.md](docs/bcpack-third-party.md).
+
+| Commits | By | What |
+|---|---|---|
+| f9de61c5 | its author there signs as "local" | BC7 dictionary indices read as Microsoft's decoder reads them |
+| b5327115, after [Mandy pull request 2567](https://github.com/ProjectLeonida/mandy/pull/2567) and Xbox2Windows | wish131400 | BC2, lane ends of cut-short streams, test cases made against Microsoft's decoder |
+| b075af8d (from Vice-Tay), 08abcb7b, 309905a9 | mint17, FIocker | faster decoding |
+| be0ba3b7, 85dd7a7e | Cannnabis, erax4193 | the reference decoder in the tests follows |
+
 ## Settings and findings taken from others
 
 - robtacconelli: the 8 GB settings profile (`scripts/play-8gb.ps1` of VIctory-IOptimized).

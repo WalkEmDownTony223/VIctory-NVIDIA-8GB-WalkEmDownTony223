@@ -8,6 +8,48 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Texture decoding fix and cutscene recordings (2026-11-30)
+
+**Compressed textures were decoded wrongly.** The game streams textures through DirectStorage, part
+of them packed with BCPack, which this layer unpacks on the processor. The decoder here was the
+older one this fork started from. Against 1,076 test cases whose expected output comes from
+Microsoft's decoder ([how they were made](bcpack.md)):
+
+| Format | Cases | Old: exact | Old: wrong | Old: refused |
+|---|---|---|---|---|
+| BC1 | 49 | 24 | 0 | 25 |
+| BC2 | 49 | 0 | 0 | 49 |
+| BC3 | 49 | 49 | 0 | 0 |
+| BC4 | 49 | 24 | 0 | 25 |
+| BC5 | 49 | 49 | 0 | 0 |
+| BC6H | 497 | 497 | 0 | 0 |
+| BC7 | 334 | 14 | 320 | 0 |
+
+The decoder taken from trustno1-coder/VIctory-NVIDIA gets all 1,076 exact. In a two-minute run with
+both decoders side by side on the game's own requests, **2,741,308 of 4,331,776 BC7 blocks (63%)
+differed**; none of the BC1 (50,869,760), BC3, BC5 or BC6H blocks did, and the old one refused no
+request. The pictures have not been compared side by side.
+
+**The opening cutscenes**, recorded whole from a new game four times (diagnostics build,
+`VICTORY_HAZE=0.15`), measured over their first 390 seconds or so:
+
+| Run | Frame clock | Average fps | Waits for effects being built | Ended |
+|---|---|---|---|---|
+| 1 | 60 | 20.5 | 6, 24 s in all | by the script |
+| 2 | 60 | 20.3 (320 s) | 3, 12 s | graphics card lost after about 6 minutes |
+| 3 | 60 | 22.6 | none | by the script |
+| 4 | 30, the game's own | 20.5 | none | by the script |
+
+- The graphics card was 80-98% busy through much of them, so they are mostly limited by it.
+- The 3 to 5 second freezes are effects being built the first time; later runs have them.
+- The game's own 30 fps clock (`VICTORY_FRAME_INTERVAL_MS=33.333`) was not faster; 60 stays.
+- Quick montage shots showed crude stand-in characters (a boat shot in runs 1 and 3, a club shot in
+  run 3). Likely their detailed models were not loaded in time; not shown. One shot of run 1 showed
+  black ground under floating trees.
+- The card loss: the device reported itself removed while nothing of ours was running on the card;
+  Windows logged no driver reset and crash tracing was off. Two later runs with tracing on did not
+  repeat it. Cause unknown.
+
 ## Memory saver and speed settings (2026-11-30)
 
 **Memory saver on.** `VICTORY_RESIDENCY=1` against the same settings without it, two pairs of runs

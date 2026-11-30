@@ -3,13 +3,13 @@
 **An experimental fork of the [VIctory](https://github.com/Marvisak/VIctory) compatibility layer,
 tuned toward 8 GB NVIDIA graphics cards.** VIctory runs an Xbox Series title natively on Windows.
 
-| At a glance (2026-11-29) | |
+| At a glance (2026-11-30) | |
 |---|---|
 | Score | **72.5%** on [PortWatch VI's method](#score), self-assessed |
 | Speed | **About 27 fps at 1080p** in the opening, up from 3.5 |
-| Picture | Much closer than at the start; a brown haze in some rooms (a setting thins it), textures popping in or black right after scene changes, and some one-frame shadow errors left |
+| Picture | Much closer than at the start; compressed textures are now [decoded correctly](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30) (not yet judged by eye); stand-in characters in some cutscene shots, textures popping in, and some one-frame shadow errors left |
 | How far | The prologue, then into Chapter 1: the boat and the swamp, in a play to the character's death |
-| Stability | No failure in the 17 test runs since the last crash fix; only short runs tried ([details](#stability)) |
+| Stability | The graphics card was lost once in four recordings of the opening cutscenes (cause unknown); only short runs tried ([details](#stability)) |
 | Tested on | One PC: RTX 4060 Ti 8 GB, Ryzen 5 7600X, 32 GB RAM, Windows 11 |
 | 30 fps | Not reached |
 
@@ -63,6 +63,7 @@ through the opening:
 | | 3 | out of memory while loading: the PC had too little free for the game's 21 GB |
 | | 2 | freeze while loading, from a ported fix that has since been removed |
 | Since that fix, to the early hours of 2026-11-29 | 17, 100 minutes | no failure |
+| Recordings of the opening cutscenes, 2026-11-30 | 4, about 8 minutes each | 1 graphics card loss, cause unknown ([details](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30)) |
 
 **Correction:** an earlier version of this page blamed two of the driver resets on the first
 version of the haze setting. They came from the screenshot fault, which only the diagnostics
@@ -153,7 +154,10 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | Problem | Notes |
 |---|---|
 | No ray tracing | Left off |
-| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light. Off unless set |
+| Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` (in the [settings](NVIDIA.md#settings-used) since 2026-11-30) thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light |
+| Crude stand-in characters in some quick shots of the opening cutscenes | Likely the detailed models not loaded in time (not shown) |
+| The opening cutscenes run at about 20 to 23 fps | The graphics card was 80-98% busy through much of them |
+| The graphics card was lost once partway through the cutscenes (2026-11-30) | Cause unknown: Windows logged nothing and crash tracing was off |
 | Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; [later fixes](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29) not judged by eye |
 | A guard drawn in the wrong clothes | Seen once with the memory saver (`VICTORY_RESIDENCY=1`) on, not in two prison runs with it on 2026-11-30; cause not proven, the saver is now part of the settings ([details](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)) |
 | Some drawing skipped for a few seconds at a scene change | Temporary descriptor slots ran out (one of two long runs on 2026-11-29, and one on 2026-11-28) |

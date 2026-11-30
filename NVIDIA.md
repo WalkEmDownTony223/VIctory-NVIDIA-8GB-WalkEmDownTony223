@@ -41,6 +41,7 @@ Test machine and frame rates: [README](README.md#results).
 | `VICTORY_CARD_STEPS_LEARN=1` (off): fills wait where the title writes a constant buffer after sending (2026-11-29) | ported | reported to end stretched characters; here about a quarter slower (21.9 against 29 fps), so off |
 | `VICTORY_CHARACTER_WAIT=1` (off): skinned meshes wait for their pipelines (2026-11-29) | ported | not measured here |
 | Scripted keys can press the mouse buttons (`LMB`, `RMB`, with `VICTORY_KBM_GTA`); the replay takes slot replacements from a file (`@<file>`) (2026-11-29) | original | test runs got through the robbery; finds surfaces drawn from missing textures |
+| Compressed (BCPack) textures are decoded as Microsoft's decoder does: BC7 blocks right, BC2 added, cut-short BC1 and BC4 streams accepted (2026-11-30) | ported | 63% of the game's BC7 blocks came out differently before; [not yet judged by eye](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30) |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
 | Key times counted from when the world appears; keys read from a file while running (2026-11-28) | ported and original | test runs that follow the screenshots |
@@ -64,6 +65,7 @@ VICTORY_CARD_STEPS=2
 VICTORY_CLEAN_STAMP=1
 VICTORY_FETCH_CHECK=1
 VICTORY_FRAME_INTERVAL_MS=16.667
+VICTORY_HAZE=0.15
 VICTORY_INDIRECT_BATCH=2
 VICTORY_INDIRECT_WINDOW=1
 VICTORY_JOIN_COPIES=1
@@ -105,8 +107,9 @@ launches.
 version of this page recommended `VICTORY_TEXTURE_POOL=0` (no blocks) instead; **that made textures
 show seconds late** and is replaced. The frame rates above were measured with uncapped blocks.
 
-For the clearer day room add `VICTORY_HAZE=0.15` (not part of the settings above; try values
-between 0 and 1). Builds before the later fix of 2026-11-29 darken the sky and clouds with it.
+`VICTORY_HAZE=0.15` (part of the settings since 2026-11-30) thins the brown haze in rooms; leave
+it out for the game's own fog, or try other values between 0 and 1. Builds before the later fix of
+2026-11-29 darken the sky and clouds with it.
 
 `VICTORY_RESIDENCY=1` (smaller memory budgets, added 2026-11-30) uses less memory and ran a little
 faster here. A guard wore the wrong clothes in one prison run with it; two later prison runs looked
