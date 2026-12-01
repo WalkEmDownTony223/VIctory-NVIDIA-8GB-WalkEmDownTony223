@@ -8,6 +8,64 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Stutter in the opening cutscenes (night of 2026-12-01)
+
+`VICTORY_FRAME_LOG=<file>` (new) writes a line for every frame with what it waited for. Runs
+below are the opening cutscenes from a new game, nothing skipped, compared over the same 270
+seconds. The PC's other large programs were closed from the fourth texture-block pair on.
+
+**Where the time went before the changes.** The usual frame took about 27 ms. About half of
+the time was spent in frames over 50 ms:
+
+- frames of 50-100 ms: the largest part of them waiting for the graphics card;
+- frames over a quarter second: 400 to 2,200 textures made one at a time, each with calls that
+  are waited for (up to 370 ms of one frame), or the game remapping its memory hundreds to
+  thousands of times while other threads waited to read it.
+
+**Changes.**
+
+- Overflow blocks (`VICTORY_POOL_SPILL_MB`, 1; 0 off): a texture of up to a quarter of a block
+  that gets no part of the ordinary texture blocks is cut from a small block of its own pool.
+  Four pairs: time spent making memory 37 s a run against 45 s, calls about halved; frame rate
+  and long frames did not differ clearly on their own. Blocks of 4 MB were tried first and
+  wasted too much (788 MB held about 450 MB of textures), leaving textures smaller for longer.
+- A remapping stands back for up to 2 ms while readers wait (`VICTORY_READERS_FIRST`, on). Each
+  change of mapping is short (at most about 20 ms seen), but they came back to back and readers
+  did not get in. Three pairs: waiting fell from 36 s to 27 s a run, copying game data from
+  51 s to 47 s; frame rate 24.8 against 24.3.
+- Waits for new memory to be mapped now run side by side (`VICTORY_MAPPED_ASIDE`, on). One
+  pair showed no difference.
+
+**All three together against all three off, three runs each:**
+
+| | With | Without |
+|---|---|---|
+| Average frame rate | 24.5 fps (24.0-25.0) | 23.8 fps (23.7-23.9) |
+| Frames over 100 ms | 636 | 734 |
+| Frames over 250 ms | 25 | 41 |
+| Time making graphics memory, per run | 33 s | 42 s |
+| Time threads waited to read game memory, per run | 28 s | 37 s |
+
+**Capping at 30 fps** (`VICTORY_FRAME_INTERVAL_MS=33.333`, `play-nvidia.ps1 -Cap30`; three runs,
+against the three runs with the changes above and no cap):
+
+| | Capped at 30 | Not capped |
+|---|---|---|
+| Average frame rate | 22.6 fps | 24.5 fps |
+| Seconds with 27 or more frames | 37% | 38% |
+| Seconds with 27 or more frames and none over 45 ms | 29% | 10% |
+| Usual change in frame time from one frame to the next | 3 ms | 13 ms |
+
+So the cap removes the unevenness of frames faster than 33 ms and lowers the average by that;
+it does not make slow stretches faster. **Warning:** of the three capped runs one ended in a
+crash of the game's own code (a read through a null pointer, never seen before) and one in a
+graphics card loss. Whether the cap has to do with either is not known, so it is not the
+default.
+
+**Tried and not adopted:** a lower internal render size (`VICTORY_RENDER_SCALE=0.58` and `0.5`,
+one run each) gained only 1 to 2 fps. `VICTORY_CARD_AWAKE=0` over four pairs: 23.4 against
+23.7 fps, no gain.
+
 ## Card losses and the detail-fade fix (evening of 2026-11-30)
 
 **Card losses.** 36 unattended runs of the opening cutscenes from a new game, about seven minutes

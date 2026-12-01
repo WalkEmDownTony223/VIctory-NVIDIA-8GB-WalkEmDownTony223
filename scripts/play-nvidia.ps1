@@ -6,6 +6,7 @@
 # -Warm        instead of starting: builds the graphics programs earlier runs drew with and every
 #              compute program they asked for (after a first session or an update), so that the
 #              next start has them.
+# -Cap30       frames capped at 30 a second: steadier, with a lower average (README.md, "Results")
 # -NoKeyboard  controller only (leaves out VICTORY_KBM_GTA, the keyboard and mouse controls)
 # -More        other settings, or other values: -More @{VICTORY_HAZE='1'}
 # Build the release program and translate the shaders first (README.md, "Build and run").
@@ -14,6 +15,7 @@ param(
     [Parameter(Mandatory)][string]$Exe,
     [switch]$NoKeyboard,
     [switch]$Warm,
+    [switch]$Cap30,
     [hashtable]$More = @{}
 )
 $settings = [ordered]@{
@@ -63,6 +65,7 @@ $settings = [ordered]@{
     VICTORY_WIDE_BACK = '1'
 }
 if (-not $NoKeyboard) { $settings.VICTORY_KBM_GTA = '1' }
+if ($Cap30) { $settings.VICTORY_FRAME_INTERVAL_MS = '33.333' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path

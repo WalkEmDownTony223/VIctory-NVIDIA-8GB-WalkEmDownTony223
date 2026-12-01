@@ -170,6 +170,11 @@ The BCPack decoder, its BC2 tables, test cases and notes are taken as they stand
 Written for this fork: the switch `VICTORY_SAMPLE_MASK=0`, and `victory warm` naming the programs
 the driver refuses.
 
+## Stutter fixes (2026-12-01)
+
+Written for this fork: the overflow texture blocks, letting readers of game memory in between
+remappings, waiting for new memory side by side, and the per-frame log.
+
 ## Settings and findings taken from others
 
 - robtacconelli: the 8 GB settings profile (`scripts/play-8gb.ps1` of VIctory-IOptimized).

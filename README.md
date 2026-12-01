@@ -67,6 +67,7 @@ through the opening:
 | Since that fix, to the early hours of 2026-11-29 | 17, 100 minutes | no failure |
 | Recordings of the opening cutscenes, 2026-11-30 morning | 4, about 8 minutes each | 1 graphics card loss, cause unknown ([details](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30)) |
 | Opening cutscenes, evening of 2026-11-30 | 36, about 7 minutes each, various settings and builds | 17 graphics card losses, cause unknown ([details](docs/nvidia-findings.md#card-losses-and-the-detail-fade-fix-evening-of-2026-11-30)) |
+| Opening cutscenes, night of 2026-11-30 to 12-01 | 36, about 7 minutes each, various settings and builds | 3 graphics card losses, and 1 crash of the game itself in a run capped at 30 fps ([details](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
 
 **Correction:** an earlier version of this page blamed two of the driver resets on the first
 version of the haze setting. They came from the screenshot fault, which only the diagnostics
@@ -149,6 +150,8 @@ Series S profile, which renders below the output size and upscales.
 | Black skin from skin and clothing assembly reading textures not shown yet | The ported fix that caused it is off ([correction](docs/nvidia-findings.md#correction-a-ported-fix-caused-black-skin-2026-11-29)) |
 | Sky turning black or cloudless for single frames in crowded views (one test run) | When temporary descriptor slots run out, wait for earlier work to give them back instead of skipping the draw ([details](docs/nvidia-findings.md#sky-flashes-from-running-out-of-descriptor-slots-2026-11-30)) |
 | Textures larger than 2 MB load on a full card | Texture memory blocks of 16 MB instead of 4 MB |
+| Fewer long stutters in the opening cutscenes, and about 3% more frames (three runs each way) | Small textures that fit no block share small overflow blocks, and threads waiting to read game memory go before the next remapping ([details](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
+| Steadier frames if wanted, at a lower average | `scripts\play-nvidia.ps1 -Cap30` caps the game at 30 fps ([figures and a warning](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
 | Many other fixes | Ported from other forks, credited in [CREDITS.md](CREDITS.md) |
 
 Details and settings: [NVIDIA.md](NVIDIA.md).
@@ -160,7 +163,7 @@ Details and settings: [NVIDIA.md](NVIDIA.md).
 | No ray tracing | Left off |
 | Brown haze in the day room, which footage of the game running natively does not show | `VICTORY_HAZE=0.15` (in the [settings](NVIDIA.md#settings-used) since 2026-11-30) thins it in rooms; since the later fix of 2026-11-29 the sky and clouds keep their light |
 | Crude stand-in characters in some quick shots of the opening cutscenes | Likely the detailed models not loaded in time (not shown) |
-| The opening cutscenes run at about 20 to 23 fps | The graphics card was 80-98% busy through much of them |
+| The opening cutscenes run at about 22 to 25 fps and stutter | The graphics card is close to full load through much of them; frames over a tenth of a second still take about a tenth of the time ([details](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
 | The graphics card is lost partway through the opening cutscenes, in some runs | Cause unknown: Windows logs nothing, and a run with fault recording on showed no bad memory access ([details](docs/nvidia-findings.md#card-losses-and-the-detail-fade-fix-evening-of-2026-11-30)) |
 | Textures popping in, or black right after a scene change (seen by the player) | Less waiting with the 2 GB block limit in test logs, still slower than with unlimited blocks; [later fixes](docs/nvidia-findings.md#texture-upload-and-second-view-fixes-2026-11-29) not judged by eye |
 | A guard drawn in the wrong clothes | Seen once with the memory saver (`VICTORY_RESIDENCY=1`) on, not in two prison runs with it on 2026-11-30; cause not proven, the saver is now part of the settings ([details](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)) |
