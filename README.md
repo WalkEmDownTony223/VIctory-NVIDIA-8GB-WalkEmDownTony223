@@ -67,7 +67,7 @@ through the opening:
 | Since that fix, to the early hours of 2026-11-29 | 17, 100 minutes | no failure |
 | Recordings of the opening cutscenes, 2026-11-30 morning | 4, about 8 minutes each | 1 graphics card loss, cause unknown ([details](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30)) |
 | Opening cutscenes, evening of 2026-11-30 | 36, about 7 minutes each, various settings and builds | 17 graphics card losses, cause unknown ([details](docs/nvidia-findings.md#card-losses-and-the-detail-fade-fix-evening-of-2026-11-30)) |
-| Opening cutscenes, night of 2026-11-30 to 12-01 | 36, about 7 minutes each, various settings and builds | 3 graphics card losses, and 1 crash of the game itself in a run capped at 30 fps ([details](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
+| Opening cutscenes, night of 2026-11-30 to 12-01 | 40, about 7 minutes each, various settings and builds | 3 graphics card losses, and 1 crash of the game itself in a run capped at 30 fps ([details](docs/nvidia-findings.md#stutter-in-the-opening-cutscenes-night-of-2026-12-01)) |
 
 **Correction:** an earlier version of this page blamed two of the driver resets on the first
 version of the haze setting. They came from the screenshot fault, which only the diagnostics

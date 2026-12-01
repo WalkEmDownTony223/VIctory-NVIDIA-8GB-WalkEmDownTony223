@@ -57,10 +57,12 @@ against the three runs with the changes above and no cap):
 | Usual change in frame time from one frame to the next | 3 ms | 13 ms |
 
 So the cap removes the unevenness of frames faster than 33 ms and lowers the average by that;
-it does not make slow stretches faster. **Warning:** of the three capped runs one ended in a
-crash of the game's own code (a read through a null pointer, never seen before) and one in a
-graphics card loss. Whether the cap has to do with either is not known, so it is not the
-default.
+it does not make slow stretches faster. **Warning:** of the first three capped runs one ended in
+a crash of the game's own code (a read through a null pointer, never seen before) and one in a
+graphics card loss. Four more capped runs later that night had neither: 21.4 to 22.3 fps, with
+24 to 27% of seconds steady (no uncapped run was made beside them, and all four had more long
+frames than the first three). Whether the cap has to do with the crash or the loss is not
+known, so it is not the default.
 
 **Tried and not adopted:** a lower internal render size (`VICTORY_RENDER_SCALE=0.58` and `0.5`,
 one run each) gained only 1 to 2 fps. `VICTORY_CARD_AWAKE=0` over four pairs: 23.4 against
