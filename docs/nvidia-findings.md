@@ -8,6 +8,46 @@ output on the Series S profile unless said. Test machine: see the
 not identical path. Speed figures come from the log. Picture faults are what the player saw.
 Faults that come and go need more runs than this to settle.
 
+## Card losses and the detail-fade fix (evening of 2026-11-30)
+
+**Card losses.** 36 unattended runs of the opening cutscenes from a new game, about seven minutes
+each, on a copy of the profile without the story save. 17 ended with the graphics card removed,
+between 169 and 357 seconds after the world appeared.
+
+- 17 of the 24 runs up to about 19:40 lost it; none of the 12 timed runs after that did. Two
+  recordings with screenshots later the same evening both lost it. Why it comes and goes is not
+  known.
+- It happened with the normal settings and with each of these changed: a smaller output size,
+  larger card buffers, a larger texture block limit, the pipeline library not mapped
+  (`VICTORY_LIBRARY_MAP=0`), the card not kept awake (`VICTORY_CARD_AWAKE=0`). Runs with the haze
+  correction off came only in the later, quiet stretch, as did runs with it on: it showed no
+  difference.
+- Windows logged no driver reset. In a lost run with fault recording on
+  (`VICTORY_D3D12_DRED=faults`, diagnostics build) no bad memory access was reported.
+- At the three losses for which the card's readings were logged it was at 76 C or less and under
+  its power limit. Its memory runs above the
+  rated speed on this PC; whether that is the reason has not been tested.
+- A copy of the same program under another file name ran slower (about 23-27 ms a frame spent
+  copying against 9-11), so builds are compared only under the usual name. Why is not known.
+
+**Speed settings tried, none clearly faster:** `VICTORY_CARD_AWAKE=0`, `VICTORY_INDIRECT_BATCH=4`
+(slower), `VICTORY_PORT_GUARD=1`, `VICTORY_CARD_BUFFERS_MB=512` (about 10 fps against 23).
+
+**Detail fades (`OMSetSampleMaskX`).** The game fades between the detail levels of an object by
+drawing both with complementary sample masks. The call was ignored, so both drew every pixel. A
+draw under such a mask now takes a second form of its pixel program that discards the pixels the
+mask leaves out (`VICTORY_SAMPLE_MASK=0`: as before).
+
+- The game makes the call in the opening (the log says so once).
+- Three timed runs with it ran at 21.7 to 23.3 fps, two without at 21.3 and 23.8; none lost the
+  card. Earlier runs that seemed slower and failed sooner used a renamed program file in the bad
+  stretch of the evening.
+- In screenshots of the cutscenes with it on and off no difference was seen. Flickering plants or
+  doubled models, which it is meant for, have not been looked for in motion.
+
+**Texture copies larger than their destination** are now cut to what fits (`VICTORY_COPY_CLIP=0`:
+as before). The case did not come up in these runs.
+
 ## Texture decoding fix and cutscene recordings (2026-11-30)
 
 **Compressed textures were decoded wrongly.** The game streams textures through DirectStorage, part

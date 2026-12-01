@@ -42,6 +42,8 @@ Test machine and frame rates: [README](README.md#results).
 | `VICTORY_CHARACTER_WAIT=1` (off): skinned meshes wait for their pipelines (2026-11-29) | ported | not measured here |
 | Scripted keys can press the mouse buttons (`LMB`, `RMB`, with `VICTORY_KBM_GTA`); the replay takes slot replacements from a file (`@<file>`) (2026-11-29) | original | test runs got through the robbery; finds surfaces drawn from missing textures |
 | Compressed (BCPack) textures are decoded as Microsoft's decoder does: BC7 blocks right, BC2 added, cut-short BC1 and BC4 streams accepted (2026-11-30) | ported | 63% of the game's BC7 blocks came out differently before; [not yet judged by eye](docs/nvidia-findings.md#texture-decoding-fix-and-cutscene-recordings-2026-11-30) |
+| Draws under the game's sample mask discard the pixels it leaves out, so a fade between detail levels does not draw both in full (`VICTORY_SAMPLE_MASK`, on; 2026-11-30) | ported | the game uses it; [no visible difference seen yet](docs/nvidia-findings.md#card-losses-and-the-detail-fade-fix-evening-of-2026-11-30) |
+| A texture copy larger than its destination level is cut to what fits (`VICTORY_COPY_CLIP`, on; 2026-11-30) | ported | the case did not come up in the test runs here |
 | Six more fixes from pull requests (mesh dispatches, 32-lane shaders, HDR clamps, depth-plane views, a cap on put-off textures) (2026-11-28) | ported | tests pass; no measurable speed change |
 | Why draws are dropped, in the log; counts of textures refused on a full card (2026-11-28) | ported and original | for finding faults |
 | Key times counted from when the world appears; keys read from a file while running (2026-11-28) | ported and original | test runs that follow the screenshots |

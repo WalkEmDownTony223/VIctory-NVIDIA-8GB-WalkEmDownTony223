@@ -159,6 +159,17 @@ The BCPack decoder, its BC2 tables, test cases and notes are taken as they stand
 | b075af8d (from Vice-Tay), 08abcb7b, 309905a9 | mint17, FIocker | faster decoding |
 | be0ba3b7, 85dd7a7e | Cannnabis, erax4193 | the reference decoder in the tests follows |
 
+## Detail fades and texture copies (2026-11-30)
+
+| Source | By | What |
+|---|---|---|
+| [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) commit 0938dd9 | its author there signs as "local" | draws under `OMSetSampleMaskX` discard the pixels it leaves out |
+| [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) commits 0807f9cba and 599ea355a | NotRexed | corrections to that: the row the position is read from, the title shader's hash kept, the mask reset by a graphics pipeline |
+| mandy commit 2ba139390, after edsuuu/VI-BR-PORT 7377418 | NotRexed, edsuuu | texture copies cut to their destination level, with its test |
+
+Written for this fork: the switch `VICTORY_SAMPLE_MASK=0`, and `victory warm` naming the programs
+the driver refuses.
+
 ## Settings and findings taken from others
 
 - robtacconelli: the 8 GB settings profile (`scripts/play-8gb.ps1` of VIctory-IOptimized).
