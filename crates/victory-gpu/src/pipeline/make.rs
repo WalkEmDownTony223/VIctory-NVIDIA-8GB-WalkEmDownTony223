@@ -894,6 +894,17 @@ fn spawn_worker(screens_only: bool) -> bool {
     let slot = NEXT_SLOT.fetch_add(1, Ordering::Relaxed);
     let spawned = std::thread::Builder::new()
         .name(format!("victory-pipelines-{slot}"))
+        // The NVIDIA compiler (nvgpucomp64.dll) can overflow the default 2 MiB stack on long
+        // compiles (ProjectLeonida/mandy#2929, upstream #2588): 64 MiB, which is only reserved,
+        // not used (`VICTORY_PIPELINE_STACK_MIB`, 2 to 256).
+        .stack_size(
+            std::env::var("VICTORY_PIPELINE_STACK_MIB")
+                .ok()
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(64)
+                .clamp(2, 256)
+                << 20,
+        )
         .spawn(move || {
             WORKER_SLOT.set(slot);
             // Below the title's own threads (loading, recording),

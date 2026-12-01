@@ -120,6 +120,12 @@ it out for the game's own fog, or try other values between 0 and 1. Builds befor
 faster here. A guard wore the wrong clothes in one prison run with it; two later prison runs looked
 right. Leave it out if you see that ([measurements](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)).
 
+`VICTORY_D3D12_BACKGROUND=0` (the driver does no shader work in the background; added 2026-12-01): on the
+test PC (RTX 4060 Ti 8 GB, driver 621.40) release runs of the opening cutscenes lost the graphics card
+("device removed") about 270 s in, in roughly 9 of 11 runs; with this setting 6 of 6 runs lasted the
+full 385 s at 22-24 fps. Small sample, one PC; with it off the loss came back. The worker threads that
+build pipelines now also get a 64 MiB stack (`VICTORY_PIPELINE_STACK_MIB`, idea from ProjectLeonida/mandy#2929).
+
 The five renderer ports (`VICTORY_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`, `_GUARD`,
 `_JOURNAL`) are **not** part of these settings. An earlier version of this page said they were on;
 that was wrong: none of them was set in any test run of 2026-11-28 or 29. `VICTORY_KBM_GTA=1` gives
