@@ -587,6 +587,8 @@ struct GatheredFog {
 #[derive(Default)]
 pub(crate) struct State {
     pipeline: usize,
+    /// `OMSetSampleMaskX`'s mask when it leaves samples out (`None`: all).
+    sample_mask: Option<u64>,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -1313,8 +1315,34 @@ impl State {
         };
     }
 
+    /// `OMSetSampleMaskX(mask)`: the mask later draws are made under
+    /// ([`State::pixel_mask`]).
+    pub(crate) fn set_sample_mask(&mut self, mask: u64) {
+        self.sample_mask = (mask != u64::MAX).then_some(mask);
+    }
+
+    /// The pixels of each 2x2 quad the sample mask keeps, as the masked
+    /// pixel shaders read them (`victory_shader::emit::USER_PIXEL_MASK`):
+    /// bit `i` is sample 0 of pixel `i` (16 mask bits a pixel). `None` when
+    /// it keeps all four.
+    fn pixel_mask(&self) -> Option<u32> {
+        // `VICTORY_SAMPLE_MASK=0`: the mask is ignored, every draw drawn whole.
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let mask = self.sample_mask.filter(|_| *ON.get_or_init(|| std::env::var_os("VICTORY_SAMPLE_MASK").is_none_or(|v| v != "0")))?;
+        let pixels = (0..4).fold(0, |m, i| m | (((mask >> (16 * i)) & 1) as u32) << i);
+        (pixels != 0xf).then_some(pixels)
+    }
+
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
         self.pipeline = pipeline as usize;
+        // A graphics pipeline set brings its own sample mask back (the console's lasts until
+        // the next graphics pipeline; the title sets it again after the pipeline where it wants
+        // one). Kept across it, later draws lose a quarter to three quarters of their pixels.
+        // A compute pipeline set leaves it. (mandy 599ea355a.)
+        #[cfg(windows)]
+        if self.sample_mask.is_some() && crate::pipeline::is_graphics(pipeline) {
+            self.sample_mask = None;
+        }
     }
 
     /// A host compute library bound its own pipeline, root signature and heaps.
@@ -1597,6 +1625,9 @@ impl State {
         if kind == USER_MEMORY_BASE {
             return memory.map_or(0, |m| m.base);
         }
+        if kind == victory_shader::emit::USER_PIXEL_MASK {
+            return self.pixel_mask().unwrap_or(0xf);
+        }
         // All of every group, unless the dispatch says otherwise.
         if kind == victory_shader::emit::USER_DISPATCH_THREADS_X {
             return 0;
@@ -1720,7 +1751,12 @@ impl State {
         if crate::pipeline::is_skipped(self.pipeline as This) {
             return false;
         }
-        let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+        // Under a sample mask: the pipeline whose pixel shader discards the
+        // pixels it leaves out, once made (the plain one meanwhile).
+        let masked = self
+            .pixel_mask()
+            .and_then(|_| crate::pipeline::host_pipeline_masked(self.pipeline as This));
+        let Some(p) = masked.or_else(|| crate::pipeline::host_pipeline(self.pipeline as This)) else {
             if self.pipeline == 0 {
                 once!("a draw with no pipeline set is dropped");
             }

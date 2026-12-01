@@ -1570,6 +1570,45 @@ pub(super) fn quad_divergent_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_QUAD_DIVERGENT").is_none_or(|v| v != "0"))
 }
 
+/// The form of a pixel program for draws under the console's sample mask ([`with_pixel_mask`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PixelMask {
+    /// The row of the input signature the program reads `SV_Position` from when its own
+    /// signature has none: the row the stage before it writes the position in
+    /// ([`super::position_row`]); `None`, after the program's other rows. The host links a
+    /// pixel program's position by its row: in another row than the vertex or mesh program's,
+    /// the pipeline is refused.
+    pub position_row: Option<u32>,
+}
+
+thread_local! {
+    /// The form pixel programs are translated in for draws under the console's sample mask
+    /// ([`with_pixel_mask`]); `None`: the plain one.
+    static PIXEL_MASK: std::cell::Cell<Option<PixelMask>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` (a translation) with pixel programs made for draws under the
+/// console's sample mask (`OMSetSampleMaskX`): each pixel whose position in
+/// its 2x2 quad has its bit clear in the dword the host sets
+/// ([`super::USER_PIXEL_MASK`]) is discarded at entry, and the program loses
+/// the console's early depth test (a discarded pixel must not write depth).
+/// The title fades between the levels of detail of an object this way: the
+/// old and the new one drawn with complementary masks, a quarter of each
+/// quad more every few frames. Host pipelines have no such per-draw mask,
+/// so the host draws these draws with this second translation, and every
+/// other draw with the first.
+pub fn with_pixel_mask<T>(mask: PixelMask, f: impl FnOnce() -> T) -> T {
+    /// Puts the thread's choice back, also when `f` panics.
+    struct Back(Option<PixelMask>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            PIXEL_MASK.set(self.0);
+        }
+    }
+    let _back = Back(PIXEL_MASK.replace(Some(mask)));
+    f()
+}
+
 /// What the translator was told of the host, for a cache's key: the widest
 /// wave, the view heap's limit, where the raw twins of its views start, and
 /// what it writes for the console's own hardware.
@@ -3025,6 +3064,11 @@ impl<'a> Lower<'a> {
         self.hoist_lds_inits();
         self.find_sections();
         self.inputs()?;
+        if self.s.pixel
+            && let Some(mask) = PIXEL_MASK.get()
+        {
+            self.pixel_mask(mask).map_err(|w| unsupported(0, w))?;
+        }
         if let Some(mesh) = self.s.mesh {
             self.mesh_prologue(mesh).map_err(|w| unsupported(0, w))?;
             self.block[order[0]] = Some(self.cur);
@@ -3265,6 +3309,56 @@ impl<'a> Lower<'a> {
             }
         };
         self.load_input(id, col)
+    }
+
+    /// The sample mask's test at entry ([`with_pixel_mask`]): the pixel's
+    /// place in its quad from `SV_Position` (an input the program is given
+    /// when its signature lacks one), its bit in the host's dword, and a
+    /// discard when it is clear.
+    fn pixel_mask(&mut self, mask: PixelMask) -> Result<(), Why> {
+        self.s.flags &= !flags::EARLY_DEPTH;
+        if !self.s.inputs.iter().any(|e| e.kind == 3) {
+            let after = self.s.inputs.iter().filter_map(|e| e.row).map(|r| r + 1).max().unwrap_or(0);
+            let row = mask.position_row.unwrap_or(after);
+            if self.s.inputs.iter().any(|e| e.row == Some(row)) {
+                return Err("the row of the position the sample mask reads is another input's");
+            }
+            // (Centroid beside a conservative depth output, as a declared one is made.)
+            let interp = if self.s.outputs.iter().any(|e| matches!(e.kind, 18 | 19)) { 5 } else { 4 };
+            self.s.inputs.push(SigElement {
+                name: "SV_Position".into(),
+                index: 0,
+                kind: 3,
+                comp: 9,
+                interp,
+                row: Some(row),
+                col: 0,
+                cols: 4,
+                usage: 0,
+                half: false,
+            });
+        }
+        let entry = self.s.entry;
+        let mut quad = Vec::new();
+        for c in 0..2 {
+            let Val::I32(bits) = self.input(Input::Position(c)) else {
+                return Err("the pixel position for the sample mask");
+            };
+            let f = self.s.m.cast(entry, Cast::Bitcast, bits, self.s.t.f32);
+            let i = self.s.m.cast(entry, Cast::FpToUi, f, self.s.t.i32);
+            let one = self.s.m.i32(1);
+            quad.push(self.s.m.bin(entry, Bin::And, i, one));
+        }
+        let one = self.s.m.i32(1);
+        let y = self.s.m.bin(entry, Bin::Shl, quad[1], one);
+        let place = self.s.m.bin(entry, Bin::Or, quad[0], y);
+        let word = self.host_word(RootType::Other(super::shader::USER_PIXEL_MASK), 0, 0);
+        let bit = self.s.m.bin(entry, Bin::LShr, word, place);
+        let bit = self.s.m.bin(entry, Bin::And, bit, one);
+        let zero = self.s.m.i32(0);
+        let kill = self.s.m.cmp(entry, pred::EQ, bit, zero);
+        self.s.op(entry, "discard", Attr::NoUnwind, self.s.t.void, 82, &[kill]);
+        Ok(())
     }
 
     /// A component of a compute thread or group id, read in the entry block.
