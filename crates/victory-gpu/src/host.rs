@@ -246,13 +246,19 @@ struct Aside {
     queue: ID3D12CommandQueue,
     list: ID3D12CommandList,
     fence: ID3D12Fence,
-    event: windows::Win32::Foundation::HANDLE,
     value: u64,
     _keep: (ID3D12CommandAllocator, [ID3D12Resource; 2]),
 }
 // SAFETY: D3D12 objects are free-threaded, the event is waited on by one
 // thread at a time (the lock).
 unsafe impl Send for Aside {}
+
+/// `VICTORY_MAPPED_ASIDE=0`: the lock of [`mapped`] is held through its
+/// wait, as before (one wait at a time).
+fn mapped_in_turn() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_MAPPED_ASIDE").is_some_and(|v| v == "0"))
+}
 
 /// New memory of the card is mapped into its address space when this
 /// returns: a copy of a few bytes is sent to a queue of ours after the
@@ -305,7 +311,6 @@ pub(crate) fn mapped(device: &ID3D12Device) -> windows::core::Result<()> {
                 queue,
                 list: list.cast()?,
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
-                event: CreateEventW(None, false, false, None)?,
                 value: 0,
                 _keep: (allocator, [from, to]),
             });
@@ -314,10 +319,15 @@ pub(crate) fn mapped(device: &ID3D12Device) -> windows::core::Result<()> {
         a.queue.ExecuteCommandLists(&[Some(a.list.clone())]);
         a.value += 1;
         a.queue.Signal(&a.fence, a.value)?;
-        if a.fence.GetCompletedValue() < a.value {
-            a.fence.SetEventOnCompletion(a.value, a.event)?;
-            WaitForSingleObject(a.event, INFINITE);
+        let (fence, value) = (a.fence.clone(), a.value);
+        // The wait without the lock, so that threads that made memory at the
+        // same time wait side by side and not one round trip after another.
+        let held = mapped_in_turn().then_some(aside);
+        if fence.GetCompletedValue() < value {
+            // No event: the call returns once the value is reached.
+            fence.SetEventOnCompletion(value, windows::Win32::Foundation::HANDLE::default())?;
         }
+        drop(held);
     }
     let us = started.elapsed().as_micros() as u64;
     MAPPED[0].fetch_add(1, Ordering::Relaxed);
@@ -9337,6 +9347,126 @@ struct Presenter {
 
 /// The frame rate, shown in the window's caption every second and logged
 /// every few seconds.
+/// `VICTORY_FRAME_LOG=<file>`: a line for every presented frame, to find the
+/// long ones and what they waited for (the 5 s lines average them away).
+/// Times are milliseconds; each count is what was added since the frame
+/// before, over all threads. The counters it reads are set back to 0 once a
+/// second by the meter: the frame in which that happens shows only what was
+/// added after it.
+mod frame_log {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+
+    const COLUMNS: usize = 21;
+
+    struct Log {
+        file: std::io::BufWriter<std::fs::File>,
+        start: Instant,
+        last: Instant,
+        before: [u64; COLUMNS],
+        lines: u32,
+    }
+
+    fn counters() -> [u64; COLUMNS] {
+        let of = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        [
+            of(&super::SUBMISSION_US[0]),
+            of(&super::SUBMISSION_US[1]),
+            of(&super::PREPARING[0]),
+            of(&super::PREPARING[1]),
+            of(&super::PREPARING[2]),
+            of(&super::PREPARING[3]),
+            of(&super::COPY_BACK[0]),
+            of(&crate::texture::REFRESH_WAITS[2]),
+            of(&super::RESIDENT[1]),
+            of(&super::RESIDENT[0]),
+            of(&super::MAPPED[1]),
+            of(&super::MAPPED[0]),
+            crate::pipeline::waited_us(),
+            crate::draw::drawn(),
+            crate::pipeline::made_total(),
+            of(&super::MADE[0]),
+            of(&super::MADE[2]),
+            of(&super::MADE[4]),
+            of(&crate::watch::REMAPS[0]),
+            of(&crate::watch::REMAPS[1]),
+            of(&crate::watch::READ_WAITED_US),
+        ]
+    }
+
+    pub(super) fn presented() {
+        static LOG: OnceLock<Option<Mutex<Log>>> = OnceLock::new();
+        let Some(log) = LOG.get_or_init(|| {
+            let path = std::env::var_os("VICTORY_FRAME_LOG")?;
+            let mut file = match std::fs::File::create(&path) {
+                Ok(file) => std::io::BufWriter::new(file),
+                Err(e) => {
+                    tracing::warn!(error = %e, "no frame log (VICTORY_FRAME_LOG)");
+                    return None;
+                }
+            };
+            let _ = writeln!(
+                file,
+                "at_ms\tframe_ms\tprepare_ms\tgpu_wait_ms\tcopy_ms\tcopy_mb\ttexture_ms\ttexture_mb\tback_ms\tremap_ms\t\
+                 resident_ms\tresidents\tmapped_ms\tmappings\tpipeline_wait_ms\tdraws\tpipelines_made\tupload_buffers\tshared_buffers\t\
+                 card_buffers\tremaps\tremap_held_ms\tremap_longest_ms\tread_wait_ms\tmaking"
+            );
+            let now = Instant::now();
+            Some(Mutex::new(Log { file, start: now, last: now, before: counters(), lines: 0 }))
+        }) else {
+            return;
+        };
+        let mut log = log.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let frame_ms = (now - log.last).as_secs_f64() * 1e3;
+        let at_ms = (now - log.start).as_secs_f64() * 1e3;
+        let after = counters();
+        let mut d = [0f64; COLUMNS];
+        for i in 0..COLUMNS {
+            d[i] = after[i].checked_sub(log.before[i]).unwrap_or(after[i]) as f64;
+        }
+        (log.last, log.before) = (now, after);
+        let ms = |i: usize| d[i] / 1e3;
+        let mb = |i: usize| d[i] / 1e6;
+        let _ = writeln!(
+            log.file,
+            "{at_ms:.1}\t{frame_ms:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.0}\t{:.2}\t{:.0}\t{:.2}\t{:.0}\t\
+             {:.0}\t{:.0}\t{:.0}\t{:.0}\t{:.0}\t{:.2}\t{:.2}\t{:.2}\t{}",
+            ms(0),
+            ms(1),
+            ms(2),
+            mb(3),
+            ms(4),
+            mb(5),
+            ms(6),
+            ms(7),
+            ms(8),
+            d[9],
+            ms(10),
+            d[11],
+            ms(12),
+            d[13],
+            d[14],
+            d[15],
+            d[16],
+            d[17],
+            d[18],
+            ms(19),
+            crate::watch::REMAPS[2].swap(0, Ordering::Relaxed) as f64 / 1e3,
+            ms(20),
+            crate::pipeline::making()
+        );
+        log.lines += 1;
+        // The game is ended without warning: what is written reaches the file
+        // every second or so.
+        if log.lines.is_multiple_of(30) {
+            let _ = log.file.flush();
+        }
+    }
+}
+
 /// Makes the frame meter's lines of every 5 s: on a thread of ours
 /// ("victory-meter"), so presenting goes on (`VICTORY_METER_THREAD`, on
 /// unless `=0`: by the presenting thread, as before). Their counters are
@@ -9433,6 +9563,7 @@ impl Meter {
         {
             self.copy_stats_frames += 1;
         }
+        frame_log::presented();
         let elapsed = self.since.elapsed();
         if elapsed < std::time::Duration::from_secs(1) {
             return;

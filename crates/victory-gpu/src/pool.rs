@@ -125,6 +125,9 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
     if let Ok(mut pool) = TEXTURES.try_lock() {
         pool.reclaim(tick, limit, true);
     }
+    if let Ok(mut pool) = SPILL.try_lock() {
+        pool.reclaim(tick, limit, true);
+    }
     if let Ok(mut pool) = STAGING.try_lock() {
         let staging_limit = if crate::residency::critical_commit() {
             0
@@ -272,6 +275,8 @@ pub(crate) struct Piece {
     block: usize,
     start: u64,
     len: u64,
+    /// Cut from an overflow block ([`spill_bytes`]).
+    spill: bool,
 }
 
 struct Block<B> {
@@ -301,11 +306,18 @@ struct Pool<B> {
     /// A piece is cut from the fullest block that has room for it, not from
     /// the first ([`fullest_first`]).
     fullest: bool,
+    /// Bytes of its blocks; 0: [`block_bytes`].
+    bytes: u64,
 }
 
 impl<B: Clone> Pool<B> {
     const fn new(most: usize) -> Pool<B> {
-        Pool { blocks: Vec::new(), resting: VecDeque::new(), spare: 0, most, retry_growth_at: 0, fullest: false }
+        Pool { blocks: Vec::new(), resting: VecDeque::new(), spare: 0, most, retry_growth_at: 0, fullest: false, bytes: 0 }
+    }
+
+    /// Bytes of a block of this pool.
+    fn size(&self) -> u64 {
+        if self.bytes == 0 { block_bytes() } else { self.bytes }
     }
 
     /// A piece of `len` bytes and the memory it lies in, and whether that
@@ -326,7 +338,7 @@ impl<B: Clone> Pool<B> {
     ) -> Option<(Piece, B, bool)> {
         // With blocks made ahead, what would be an allocation of its own (and
         // new when the card first reads it) lies in one of those too.
-        if len == 0 || len > if ripe.ahead > 0 { block_bytes() } else { block_bytes() / 2 } {
+        if len == 0 || len > if ripe.ahead > 0 { self.size() } else { self.size() / 2 } {
             return None;
         }
         self.rested(now);
@@ -376,7 +388,8 @@ impl<B: Clone> Pool<B> {
                     tracing::info!("textures cut from blocks made while lists ran that still run: {n}");
                 }
             }
-            let empty = self.blocks.iter().flatten().filter(|b| b.free.whole(block_bytes())).count();
+            let size = self.size();
+            let empty = self.blocks.iter().flatten().filter(|b| b.free.whole(size)).count();
             if empty < ripe.ahead
                 && let Some(memory) = self.grow(now, &mut make)
             {
@@ -386,14 +399,14 @@ impl<B: Clone> Pool<B> {
         let block = self.blocks[i].as_mut()?;
         let again = start < block.used_to;
         block.used_to = block.used_to.max(start + len);
-        Some((Piece { block: i, start, len }, block.memory.clone(), again))
+        Some((Piece { block: i, start, len, spill: false }, block.memory.clone(), again))
     }
 
     /// Whether a block there is has a free part for `len` bytes now (pieces
     /// that still rest do not count): a texture cut from it takes none of
     /// the card's memory that is not taken already.
     fn fits(&mut self, len: u64, align: u64, now: u64) -> bool {
-        if len == 0 || len > block_bytes() / 2 {
+        if len == 0 || len > self.size() / 2 {
             return false;
         }
         self.rested(now);
@@ -422,7 +435,7 @@ impl<B: Clone> Pool<B> {
                 self.blocks.len() - 1
             }
         };
-        self.blocks[i] = Some(Block { memory, free: Ranges::new(block_bytes()), used_to: 0, made, since: crate::host::now_ms() });
+        self.blocks[i] = Some(Block { memory, free: Ranges::new(self.size()), used_to: 0, made, since: crate::host::now_ms() });
         i
     }
 
@@ -440,13 +453,14 @@ impl<B: Clone> Pool<B> {
     /// empty blocks are looked at even if no piece came back.
     fn reclaim(&mut self, now: u64, limit: usize, sweep: bool) {
         let mut any = false;
+        let size = self.size();
         while let Some(&(ready, piece)) = self.resting.front()
             && ready <= now
         {
             self.resting.pop_front();
             if let Some(block) = self.blocks[piece.block].as_mut() {
                 block.free.give(piece.start, piece.len);
-                any |= block.free.whole(block_bytes());
+                any |= block.free.whole(size);
             }
         }
         // (Without a piece given back too, once there is less room.)
@@ -455,7 +469,7 @@ impl<B: Clone> Pool<B> {
             self.spare = most;
             let mut spare = 0;
             for block in &mut self.blocks {
-                if block.as_ref().is_some_and(|b| b.free.whole(block_bytes())) {
+                if block.as_ref().is_some_and(|b| b.free.whole(size)) {
                     spare += 1;
                     if spare > most {
                         *block = None;
@@ -485,6 +499,95 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 
 /// Bytes of the pieces textures hold now.
 static HELD: AtomicU64 = AtomicU64::new(0);
+
+/// Bytes of an overflow block (`VICTORY_POOL_SPILL_MB`, 1 to 16, a power of
+/// two; 1; 0: none, as before). A texture that gets no part of the ordinary
+/// blocks (they are at their limit, [`cap_bytes`], or the card is too full
+/// for another, [`GROW`]) and is at most a quarter of this size is cut from
+/// one. Each allocation of its own costs calls that are waited for
+/// (`crate::host::resident` and `mapped`): when a scene changed on a full
+/// card, 400 to 2,200 textures made one by one took up to 370 ms of one frame
+/// (runs of 2026-11-30, `VICTORY_FRAME_LOG`). One block holds many such
+/// textures for the cost of one, and is small enough to be empty, and let go,
+/// soon. (Blocks of 4 MiB held 788 MiB for some 450 MiB of textures, and the
+/// card stayed full: streamed textures were made smaller for longer.)
+fn spill_bytes() -> u64 {
+    static BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BYTES.get_or_init(|| spill_of(std::env::var("VICTORY_POOL_SPILL_MB").ok().as_deref()))
+}
+
+fn spill_of(set: Option<&str>) -> u64 {
+    match set.and_then(|v| v.trim().parse::<u64>().ok()) {
+        Some(0) => 0,
+        Some(mb) if mb.is_power_of_two() && mb <= 16 => mb << 20,
+        _ => 1 << 20,
+    }
+}
+
+/// Empty overflow blocks kept, and made ahead ([`ahead`]).
+const SPILL_SPARE: usize = 2;
+
+static SPILL: Mutex<Pool<ID3D12Heap>> = Mutex::new(Pool::new(SPILL_SPARE));
+
+/// Overflow blocks made, and textures cut from them, since the start; and the
+/// bytes of the parts textures hold now.
+static SPILLED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+/// A block of `bytes` for textures, resident and mapped.
+fn heap(device: &ID3D12Device, bytes: u64) -> Option<ID3D12Heap> {
+    let desc = D3D12_HEAP_DESC {
+        SizeInBytes: bytes,
+        Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+        Alignment: 0,
+        Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES | crate::host::not_resident(),
+    };
+    let mut heap: Option<ID3D12Heap> = None;
+    // SAFETY: plain creation.
+    if let Err(e) = unsafe { device.CreateHeap(&desc, &mut heap) } {
+        crate::residency::allocation_error(&e);
+        tracing::warn!(error = %e, "no block of texture memory");
+    }
+    if let Some(h) = &heap
+        && let Err(e) = crate::host::resident(device, h).and_then(|()| crate::host::mapped(device))
+    {
+        tracing::warn!(error = %e, "a block of texture memory is not resident");
+        return None;
+    }
+    heap
+}
+
+/// A part of an overflow block for a texture of `len` bytes ([`spill_bytes`]).
+fn spill(device: &ID3D12Device, len: u64, align: u64) -> Option<(Piece, ID3D12Heap, bool)> {
+    let bytes = spill_bytes();
+    if len > bytes / 4 || crate::resource::blocks_only() {
+        return None;
+    }
+    let mut pool = lock(&SPILL);
+    pool.bytes = bytes;
+    pool.fullest = true;
+    let mut ripe = Ripe::now();
+    ripe.ahead = ripe.ahead.min(SPILL_SPARE);
+    let (mut piece, memory, again) = pool.take_ripe(len, align, now(), ripe, || {
+        let made = heap(device, bytes);
+        if made.is_some() {
+            SPILLED[0].fetch_add(1, Ordering::Relaxed);
+        }
+        made
+    })?;
+    piece.spill = true;
+    let textures = SPILLED[1].fetch_add(1, Ordering::Relaxed) + 1;
+    if textures == 1 || textures.is_multiple_of(4096) {
+        tracing::info!(
+            "textures cut from overflow blocks of {} MiB (VICTORY_POOL_SPILL_MB), since the start: {textures}, in {} blocks made, {} alive now ({} MiB, {} MiB of them held by textures)",
+            bytes >> 20,
+            SPILLED[0].load(Ordering::Relaxed),
+            pool.blocks(),
+            (pool.blocks() as u64 * bytes) >> 20,
+            SPILLED[2].load(Ordering::Relaxed) >> 20
+        );
+    }
+    Some((piece, memory, again))
+}
 
 /// Bytes of the texture blocks no texture holds: the card's memory in use
 /// by us that new textures take first.
@@ -595,8 +698,7 @@ unsafe extern "system" fn release(this: *mut c_void) -> u32 {
         let left = (*this.cast::<Reclaim>()).references.fetch_sub(1, Ordering::AcqRel) - 1;
         if left == 0 {
             let gone = Box::from_raw(this.cast::<Reclaim>());
-            HELD.fetch_sub(gone.piece.len, Ordering::Relaxed);
-            lock(&TEXTURES).give(gone.piece, now());
+            give_back(gone.piece);
         }
         left
     }
@@ -771,6 +873,23 @@ pub(crate) fn pooled(texture: &ID3D12Resource) -> bool {
     unsafe { texture.GetPrivateData(&KEY, &mut size, None) }.is_ok() && size > 0
 }
 
+/// A texture holds `piece` now.
+fn held(piece: Piece) {
+    let of = if piece.spill { &SPILLED[2] } else { &HELD };
+    of.fetch_add(piece.len, Ordering::Relaxed);
+}
+
+/// A texture's piece is free again once it has rested.
+fn give_back(piece: Piece) {
+    if piece.spill {
+        SPILLED[2].fetch_sub(piece.len, Ordering::Relaxed);
+        lock(&SPILL).give(piece, now());
+    } else {
+        HELD.fetch_sub(piece.len, Ordering::Relaxed);
+        lock(&TEXTURES).give(piece, now());
+    }
+}
+
 /// Makes `texture` give `piece` back when the last reference to it goes.
 fn give_back_with(texture: &ID3D12Resource, piece: Piece) {
     let made = Box::into_raw(Box::new(Reclaim { methods: &RECLAIM.0, references: AtomicU32::new(1), piece }));
@@ -830,36 +949,22 @@ pub(crate) unsafe fn texture(
             });
             return None;
         }
-        let desc = D3D12_HEAP_DESC {
-            SizeInBytes: block_bytes(),
-            Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
-            Alignment: 0,
-            Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES | crate::host::not_resident(),
-        };
-        let mut heap: Option<ID3D12Heap> = None;
-        // SAFETY: plain creation.
-        if let Err(e) = unsafe { device.CreateHeap(&desc, &mut heap) } {
-            crate::residency::allocation_error(&e);
-            tracing::warn!(error = %e, "no block of texture memory");
-        }
-        if let Some(h) = &heap
-            && let Err(e) = crate::host::resident(device, h).and_then(|()| crate::host::mapped(device))
-        {
-            tracing::warn!(error = %e, "a block of texture memory is not resident");
-            return None;
-        }
-        heap
+        heap(device, block_bytes())
     });
     drop(textures);
     #[cfg_attr(not(feature = "diagnostics"), allow(unused_variables))]
-    let (piece, heap, again) = taken?;
+    let (piece, heap, again) = match taken {
+        Some(taken) => taken,
+        None if spill_bytes() > 0 => spill(device, info.SizeInBytes, info.Alignment.max(1))?,
+        None => return None,
+    };
     let mut made: Option<ID3D12Resource> = None;
     // SAFETY: the piece is no one else's; the heap lives while a piece of
     // it is taken.
     let result = unsafe { device.CreatePlacedResource(&heap, piece.start, &d, state, None, &mut made) };
     match (result, made) {
         (Ok(()), Some(made)) => {
-            HELD.fetch_add(piece.len, Ordering::Relaxed);
+            held(piece);
             give_back_with(&made, piece);
             made_now(&made);
             #[cfg(feature = "diagnostics")]
@@ -884,7 +989,8 @@ pub(crate) unsafe fn texture(
             Some(made)
         }
         _ => {
-            lock(&TEXTURES).give(piece, now());
+            held(piece);
+            give_back(piece);
             None
         }
     }
@@ -903,6 +1009,34 @@ mod tests {
         assert!(within_cap(0, block, cap_of(None)));
         assert!(within_cap(191, block, cap_of(Some(3072))));
         assert!(!within_cap(192, block, cap_of(Some(3072))));
+    }
+
+    #[test]
+    fn overflow_blocks_have_their_own_size() {
+        assert_eq!(spill_of(None), 1 << 20);
+        assert_eq!(spill_of(Some("0")), 0);
+        assert_eq!(spill_of(Some("8")), 8 << 20);
+        assert_eq!(spill_of(Some("5")), 1 << 20);
+        assert_eq!(spill_of(Some("64")), 1 << 20);
+        let mut pool: Pool<u32> = Pool::new(SPILL_SPARE);
+        pool.bytes = 4 << 20;
+        let made = std::cell::Cell::new(0);
+        let make = || {
+            made.set(made.get() + 1);
+            Some(made.get())
+        };
+        // Four of a quarter fill one block; the fifth makes another.
+        let pieces: Vec<Piece> = (0..5).map(|_| pool.take(1 << 20, 1 << 16, 0, make).unwrap().0).collect();
+        assert_eq!(made.get(), 2);
+        assert_eq!((pieces[3].block, pieces[4].block), (0, 1));
+        for piece in pieces {
+            pool.give(piece, 0);
+        }
+        // Whole again: both stay (the spare ones) until none is to be kept.
+        pool.reclaim(REST, SPILL_SPARE, true);
+        assert_eq!(pool.blocks(), 2);
+        pool.reclaim(REST, 0, true);
+        assert_eq!(pool.blocks(), 0);
     }
 
     #[test]

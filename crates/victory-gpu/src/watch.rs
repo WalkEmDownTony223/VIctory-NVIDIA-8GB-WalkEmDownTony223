@@ -3622,7 +3622,12 @@ static MAPPING: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 /// What the runtime holds while it changes what title memory shows
 /// ([`title_memory_remapping`]).
-pub struct Remapping(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>);
+pub struct Remapping(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>, std::time::Instant);
+
+/// Changes of mapping since the start, the microseconds they held the lock the
+/// readers of title memory in place wait for, and the longest hold since the
+/// frame log last took it (`VICTORY_FRAME_LOG`).
+pub(crate) static REMAPS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
 impl Drop for Remapping {
     fn drop(&mut self) {
@@ -3631,6 +3636,10 @@ impl Drop for Remapping {
             guards().changing.clear();
         }
         CHANGES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let us = self.1.elapsed().as_micros() as u64;
+        REMAPS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        REMAPS[1].fetch_add(us, std::sync::atomic::Ordering::Relaxed);
+        REMAPS[2].fetch_max(us, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -3779,10 +3788,11 @@ pub fn title_memory_remapping() -> Remapping {
             tracing::info!(met, "accesses of title threads that waited for a change of mapping");
         }
     }
+    let_readers_in();
     let changing = MAPPING.write().unwrap_or_else(|e| e.into_inner());
     CHANGES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     CHANGING.set((true, false));
-    Remapping(changing)
+    Remapping(changing, std::time::Instant::now())
 }
 
 /// What a read of title memory in place holds ([`title_memory_reading`]).
@@ -3793,7 +3803,55 @@ pub struct Reading(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>);
 /// Not to be taken twice by one thread, nor held across anything that
 /// maps title memory.
 pub fn title_memory_reading() -> Reading {
-    Reading(MAPPING.read().unwrap_or_else(|e| e.into_inner()))
+    if let Some(reading) = title_memory_reading_now() {
+        return reading;
+    }
+    let started = std::time::Instant::now();
+    WANTING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let guard = MAPPING.read().unwrap_or_else(|e| e.into_inner());
+    WANTING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    READ_WAITED_US.fetch_add(started.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    Reading(guard)
+}
+
+/// Microseconds [`title_memory_reading`] waited, over all threads, since the
+/// start (`VICTORY_FRAME_LOG`).
+pub(crate) static READ_WAITED_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Threads waiting in [`title_memory_reading`].
+static WANTING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The longest a change of mapping stands back for the readers that wait.
+const READERS_TURN: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Before a change of mapping takes the lock: the readers that wait for it get
+/// in first (`VICTORY_READERS_FIRST=0`: not, as before).
+///
+/// The lock is not handed out in turn: a thread that gives it up and asks for it
+/// again at once mostly gets it before a sleeping reader has woken. While a
+/// scene streams in, the title changes mappings one after another, 300 to
+/// 7,000 times in a frame, each for a millisecond or less (the longest 19), and
+/// the refreshes of textures and buffers waited through all of them: frames of
+/// 200 to 440 ms in which the lock was held for nearly all of the time (runs of
+/// 2026-12-01, `VICTORY_FRAME_LOG`). A change waits at most [`READERS_TURN`];
+/// while it waits, nothing is held that a reader needs.
+fn let_readers_in() {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_READERS_FIRST").is_none_or(|v| v != "0")) {
+        return;
+    }
+    stand_back(&WANTING, READERS_TURN);
+}
+
+/// Returns once `waiting` is 0, or after `most`.
+fn stand_back(waiting: &std::sync::atomic::AtomicU32, most: std::time::Duration) {
+    if waiting.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return;
+    }
+    let started = std::time::Instant::now();
+    while waiting.load(std::sync::atomic::Ordering::SeqCst) != 0 && started.elapsed() < most {
+        std::thread::yield_now();
+    }
 }
 
 /// [`title_memory_reading`] if it can be had at once: `None` while the

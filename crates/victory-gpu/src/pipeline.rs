@@ -563,6 +563,16 @@ pub(crate) fn making() -> u64 {
     make::waiting()
 }
 
+/// Microseconds waited for pipelines, and pipelines finished, since the start
+/// (`VICTORY_FRAME_LOG`).
+pub(crate) fn waited_us() -> u64 {
+    make::waited_us()
+}
+
+pub(crate) fn made_total() -> u64 {
+    make::made_total()
+}
+
 /// Draws and dispatches dropped since the last [`take_drops`], by reason
 /// (diagnostics).
 #[cfg(all(windows, feature = "diagnostics"))]

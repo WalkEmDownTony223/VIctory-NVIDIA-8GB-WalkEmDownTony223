@@ -363,6 +363,7 @@ fn lost(slot: usize) {
         let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         done.notify_all();
     }
+    FINISHED.fetch_add(1, Ordering::Relaxed);
     if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
         drained();
     }
@@ -454,6 +455,21 @@ fn character_wait() -> bool {
 
 /// Pipelines queued and not made yet.
 static WAITING: AtomicU64 = AtomicU64::new(0);
+
+/// Microseconds draws and dispatches waited for their pipelines, since the
+/// start (`VICTORY_FRAME_LOG`).
+static WAITED_US: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn waited_us() -> u64 {
+    WAITED_US.load(Ordering::Relaxed)
+}
+
+/// Pipelines finished since the start (made, or given up on).
+static FINISHED: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn made_total() -> u64 {
+    FINISHED.load(Ordering::Relaxed)
+}
 
 /// Pipelines queued and not made yet (for the frame line).
 pub(crate) fn waiting() -> u64 {
@@ -579,6 +595,7 @@ fn make_within(p: &Arc<Pending>, most: Duration) -> bool {
 
 /// `took` was waited by a dispatch of `frame` for its compute pipeline.
 fn compute_spent(frame: u64, took: Duration) {
+    WAITED_US.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
     let mut spent = COMPUTE_SPENT.lock().unwrap_or_else(|e| e.into_inner());
     if spent.0 != frame {
         *spent = (frame, Duration::ZERO);
@@ -679,6 +696,7 @@ fn wait(p: &Pending, frame: u64) {
     drop(held);
     let waited = started.elapsed().min(left);
     waiting.end();
+    WAITED_US.fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
     if screen && waited > Duration::from_millis(500) {
         tracing::info!(
             ms = waited.as_millis() as u64,
@@ -901,6 +919,7 @@ fn spawn_worker(screens_only: bool) -> bool {
                     queue.slow_now -= 1;
                     AVAILABLE.notify_all();
                 }
+                FINISHED.fetch_add(1, Ordering::Relaxed);
                 if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
                     drained();
                 } else {
