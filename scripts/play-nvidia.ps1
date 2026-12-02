@@ -6,6 +6,7 @@
 # -Warm        instead of starting: builds the graphics programs earlier runs drew with and every
 #              compute program they asked for (after a first session or an update), so that the
 #              next start has them.
+# -WarmAll     with -Warm: also every other pipeline the title ever created (hours; see precompile-nvidia.ps1)
 # -Cap30       frames capped at 30 a second: steadier, with a lower average (README.md, "Results")
 # -NoKeyboard  controller only (leaves out VICTORY_KBM_GTA, the keyboard and mouse controls)
 # -More        other settings, or other values: -More @{VICTORY_HAZE='1'}
@@ -15,6 +16,7 @@ param(
     [Parameter(Mandatory)][string]$Exe,
     [switch]$NoKeyboard,
     [switch]$Warm,
+    [switch]$WarmAll,
     [switch]$Cap30,
     [hashtable]$More = @{}
 )
@@ -97,12 +99,16 @@ $commit = try { (& git -C $repo log -1 --format='%h %cd %s' 2>$null) } catch { '
 ) | Set-Content -Encoding utf8 -LiteralPath $about
 
 Write-Host "Starting (Series S profile). On a first start the screen stays black for several minutes while graphics programs are built: let it run."
-if ($Warm) {
+if ($Warm -or $WarmAll) {
     # Builds, with these settings, the graphics programs earlier runs drew with, then every compute
     # program the title has asked for (the long freezes). Not all it has asked for: that is tens
     # of thousands, and hours.
     Push-Location $repo
-    try { & $victory warm --used; if ($LASTEXITCODE -eq 0) { & $victory warm --compute } } finally { Pop-Location }
+    try {
+        & $victory warm --used
+        if ($LASTEXITCODE -eq 0) { & $victory warm --compute }
+        if ($WarmAll -and $LASTEXITCODE -eq 0) { & $victory warm }
+    } finally { Pop-Location }
     exit $LASTEXITCODE
 }
 $p = Start-Process -FilePath $victory -ArgumentList @('run', "`"$Exe`"", '--execute', '--console', 'series-s') `

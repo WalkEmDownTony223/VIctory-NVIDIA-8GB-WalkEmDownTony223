@@ -223,6 +223,11 @@ on this PC the compute part alone was about 7 minutes for 1,468 programs:
 scripts\play-nvidia.ps1 -Exe "<your game folder>\<the title's .exe>" -Warm
 ```
 
+To also translate every shader first, use `scripts\precompile-nvidia.ps1 -Exe "<...>"` (shaders, then the step above).
+**Warning:** it uses most of your cores and memory for a long time (tens of minutes; `-Everything`, every program the
+title ever made, takes hours and grows the driver's shader cache by many GB). Close the game and other programs first. The
+script header lists the details.
+
 If a run ends with "memory allocation failed", add `-More @{VICTORY_PIPELINE_WORKERS='3'}` until
 the programs are built.
 
