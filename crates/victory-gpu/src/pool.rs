@@ -228,12 +228,35 @@ impl Ranges {
         Ranges(BTreeMap::from([(0, size)]), size)
     }
 
-    /// The lowest place for `len` bytes at a multiple of `align`.
-    fn take(&mut self, len: u64, align: u64) -> Option<u64> {
-        let (start, size, at) = self.0.iter().find_map(|(&start, &size)| {
+    /// The place for `len` bytes at a multiple of `align`: in the free range
+    /// with the least left over, the lowest such on a tie (`tight`), or in the
+    /// lowest that holds them (`VICTORY_POOL_TIGHT=0`, as before). The free
+    /// range's start and length, and the place. Taking the lowest always cut
+    /// small pieces from a block's large ranges while its small holes stayed,
+    /// so textures found no part large enough on a full card (after
+    /// readmet3xt-lab/foxhound 47bd47b7, from hatefulpineapple's pull
+    /// request 54 there).
+    fn place(&self, len: u64, align: u64, tight: bool) -> Option<(u64, u64, u64)> {
+        let mut best: Option<(u64, u64, u64, u64)> = None;
+        for (&start, &size) in &self.0 {
             let at = start.next_multiple_of(align);
-            (at + len <= start + size).then_some((start, size, at))
-        })?;
+            if at + len > start + size {
+                continue;
+            }
+            let over = start + size - at - len;
+            if over == 0 || !tight {
+                return Some((start, size, at));
+            }
+            if best.is_none_or(|(least, ..)| over < least) {
+                best = Some((over, start, size, at));
+            }
+        }
+        best.map(|(_, start, size, at)| (start, size, at))
+    }
+
+    /// Takes [`Ranges::place`] for `len` bytes at a multiple of `align`.
+    fn take(&mut self, len: u64, align: u64) -> Option<u64> {
+        let (start, size, at) = self.place(len, align, tightest_hole())?;
         self.0.remove(&start);
         if at > start {
             self.0.insert(start, at - start);
@@ -267,6 +290,13 @@ impl Ranges {
     fn whole(&self, size: u64) -> bool {
         self.0.get(&0) == Some(&size)
     }
+}
+
+/// Whether a piece is cut from the tightest free range ([`Ranges::place`];
+/// `VICTORY_POOL_TIGHT=0`: from the lowest).
+fn tightest_hole() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_POOL_TIGHT").is_none_or(|v| v != "0"))
 }
 
 /// A part of a block.
@@ -308,11 +338,23 @@ struct Pool<B> {
     fullest: bool,
     /// Bytes of its blocks; 0: [`block_bytes`].
     bytes: u64,
+    /// Bytes of the pieces resting: free in the blocks, but not to be taken
+    /// until each has rested ([`REST`]).
+    resting_bytes: u64,
 }
 
 impl<B: Clone> Pool<B> {
     const fn new(most: usize) -> Pool<B> {
-        Pool { blocks: Vec::new(), resting: VecDeque::new(), spare: 0, most, retry_growth_at: 0, fullest: false, bytes: 0 }
+        Pool {
+            blocks: Vec::new(),
+            resting: VecDeque::new(),
+            spare: 0,
+            most,
+            retry_growth_at: 0,
+            fullest: false,
+            bytes: 0,
+            resting_bytes: 0,
+        }
     }
 
     /// Bytes of a block of this pool.
@@ -440,6 +482,7 @@ impl<B: Clone> Pool<B> {
     }
 
     fn give(&mut self, piece: Piece, now: u64) {
+        self.resting_bytes += piece.len;
         self.resting.push_back((now + REST, piece));
     }
 
@@ -458,6 +501,7 @@ impl<B: Clone> Pool<B> {
             && ready <= now
         {
             self.resting.pop_front();
+            self.resting_bytes -= piece.len;
             if let Some(block) = self.blocks[piece.block].as_mut() {
                 block.free.give(piece.start, piece.len);
                 any |= block.free.whole(size);
@@ -592,7 +636,12 @@ fn spill(device: &ID3D12Device, len: u64, align: u64) -> Option<(Piece, ID3D12He
 /// Bytes of the texture blocks no texture holds: the card's memory in use
 /// by us that new textures take first.
 pub(crate) fn texture_room() -> u64 {
-    (lock(&TEXTURES).blocks() as u64 * block_bytes()).saturating_sub(HELD.load(Ordering::Relaxed))
+    // (Pieces resting are not room: counted as such, they let textures be
+    // made past the budget while their holes could not be taken yet.)
+    let pool = lock(&TEXTURES);
+    (pool.blocks() as u64 * block_bytes())
+        .saturating_sub(HELD.load(Ordering::Relaxed))
+        .saturating_sub(pool.resting_bytes)
 }
 
 /// The largest piece cut from a block ([`Pool::fits`]).
@@ -1124,6 +1173,32 @@ mod tests {
         pool.give(held, REST);
         pool.reclaim(2 * REST, 0, true);
         assert_eq!(pool.blocks(), 0);
+    }
+
+    /// A small piece takes the tightest hole, not the lowest range that
+    /// holds it: the large ranges stay whole for large pieces.
+    #[test]
+    fn a_small_piece_takes_the_tightest_hole() {
+        let mut r = Ranges::new(4096);
+        assert_eq!(r.take(2048, 1), Some(0));
+        assert_eq!(r.take(256, 1), Some(2048));
+        assert_eq!(r.take(1536, 1), Some(2304));
+        r.give(0, 2048);
+        // Free: [0, 2048) and the exact hole [3840, 4096).
+        assert_eq!(r.place(256, 1, false).map(|(_, _, at)| at), Some(0));
+        assert_eq!(r.take(256, 1), Some(3840));
+        assert_eq!(r.take(2048, 1), Some(0));
+    }
+
+    #[test]
+    fn resting_pieces_are_counted_until_they_have_rested() {
+        let mut pool: Pool<u32> = Pool::new(SPARE);
+        let (piece, _, _) = pool.take(BLOCK / 4, 1, 0, || Some(1)).unwrap();
+        pool.give(piece, 0);
+        pool.reclaim(REST - 1, SPARE, false);
+        assert_eq!(pool.resting_bytes, BLOCK / 4);
+        pool.reclaim(REST, SPARE, false);
+        assert_eq!(pool.resting_bytes, 0);
     }
 
     #[test]

@@ -1003,6 +1003,252 @@ pub(crate) static HEAP_TEXTURES_RECHECKED: [AtomicU64; 2] = [AtomicU64::new(0), 
 /// new ones, since the start.
 pub(crate) static HEAP_TEXTURES_REUPLOADED_FULL: AtomicU64 = AtomicU64::new(0);
 
+/// Slots that show a texture made small on a full card
+/// (`crate::resource::make_low`), the newest last: the view heap's host side
+/// and the slot.
+static LOW_SLOTS: std::sync::Mutex<std::collections::VecDeque<(usize, u32)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// Slots remembered in [`LOW_SLOTS`] at most; the oldest go first.
+const LOW_SLOTS_MOST: usize = 32 << 10;
+
+/// Slots whose small texture one pass with room makes whole at most.
+const RAISED_A_PASS: usize = 16;
+
+fn note_low(heap: usize, index: u32) {
+    let mut slots = LOW_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if slots.len() >= LOW_SLOTS_MOST {
+        slots.pop_front();
+    }
+    slots.push_back((heap, index));
+}
+
+/// Whether bringing a title slot with `view` up to date can take more of the
+/// card's memory for a texture, so that it waits while the card has no room: a
+/// view of a texture the title placed in memory, or of a texture object it
+/// fills (`filled`). A buffer's view, a slot with no view and a view of
+/// anything else take none (`VICTORY_FULL_CARD_ALL=1`: every slot waits, as
+/// before).
+///
+/// All of them waited, about four seconds at a time and until there was room.
+/// In the opening cutscenes about 150,000 of some 170,000 turnings away on a
+/// full 8 GB card were such slots (61,000 views of placed buffers, 76,000 of
+/// buffer objects, 11,000 with no view), and each counted towards the number
+/// held at which a pass stops, so textures behind them were not reached
+/// (2026-12-01; textures turned away were shown 16 to 32 seconds later on
+/// average).
+fn takes_card_memory(view: Option<&View>, filled: impl Fn(This) -> bool) -> bool {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ALL.get_or_init(|| std::env::var_os("VICTORY_FULL_CARD_ALL").is_some_and(|v| v == "1")) {
+        return true;
+    }
+    match view {
+        // (Word 0 of the description: its dimension; 1, a buffer.)
+        Some(View::Placed(_, resource, _)) => resource[0] != 1,
+        Some(&View::Shader(object, _)) => filled(object as This),
+        _ => false,
+    }
+}
+
+/// How a slot refused for lack of room is shown all the same.
+enum Instead {
+    /// Its texture has a host copy that serves this view too.
+    Covered,
+    /// A small copy of it is made.
+    Low,
+    /// A whole copy of it is made in the PC's memory.
+    Pc,
+}
+
+/// See [`Instead`]; `None`: the slot waits.
+fn instead_on_full_card(
+    heap: &crate::descriptor::Heap,
+    host: &crate::descriptor::host::HostHeap,
+    index: u32,
+) -> Option<Instead> {
+    if !crate::resource::low_on() {
+        return None;
+    }
+    let (texture, first) = slot_texture(heap, index, true)?;
+    let here = std::ptr::from_ref(host) as usize;
+    if crate::resource::covered(texture, first) {
+        if crate::resource::is_low(texture) || crate::resource::is_pc(texture) {
+            note_low(here, index);
+        }
+        return Some(Instead::Covered);
+    }
+    // Sharp at once from the PC's memory, if that is allowed; else small.
+    if crate::resource::make_pc(texture) {
+        note_low(here, index);
+        return Some(Instead::Pc);
+    }
+    crate::resource::make_low(texture).then(|| {
+        note_low(here, index);
+        Instead::Low
+    })
+}
+
+/// The title texture object a slot's view of placed memory shows, and the
+/// view's first level; `make`: the object is made if it is not there.
+fn slot_texture(heap: &crate::descriptor::Heap, index: u32, make: bool) -> Option<(This, u32)> {
+    let View::Placed(false, resource, desc) = heap.handle(index).and_then(crate::descriptor::view)? else {
+        return None;
+    };
+    if resource[0] == 1 {
+        return None;
+    }
+    let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
+    let texture = if make {
+        crate::resource::texture_at(address, &resource)?
+    } else {
+        crate::resource::placed_known(address, &resource)?
+    };
+    Some((texture, crate::resource::first_mip(&desc)))
+}
+
+/// With room on the card, textures made small are made whole, the newest
+/// first: their slots are due again.
+fn raise_low(heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, frame: u64) {
+    let here = std::ptr::from_ref(host) as usize;
+    let mut again = Vec::new();
+    let mut looked = 0;
+    // Copies in the PC's memory come back only with room to spare (asked
+    // once a pass, if there is one to ask about).
+    let mut spare = None;
+    let mut later = Vec::new();
+    while again.len() < RAISED_A_PASS && looked < 8 * RAISED_A_PASS {
+        let Some((at, index)) = LOW_SLOTS.lock().unwrap_or_else(|e| e.into_inner()).pop_back() else {
+            break;
+        };
+        looked += 1;
+        if at == here
+            && let Some((texture, first)) = slot_texture(heap, index, false)
+        {
+            if crate::resource::is_pc(texture) {
+                if !*spare.get_or_insert_with(crate::resource::card_to_spare) {
+                    later.push((at, index));
+                } else if crate::resource::back_to_card(texture, first) {
+                    again.push(index);
+                }
+            } else if crate::resource::raise(texture, first) {
+                again.push(index);
+            }
+        }
+    }
+    if !later.is_empty() {
+        // To the old end: looked at again after the others.
+        let mut slots = LOW_SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        for entry in later {
+            slots.push_front(entry);
+        }
+    }
+    if again.is_empty() {
+        return;
+    }
+    host.texture_slots_requeue(&again, frame);
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    let n = SAID.fetch_add(1, Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        use crate::resource::{LOW, LOW_BYTES};
+        tracing::info!(
+            made_small = LOW[0].load(Ordering::Relaxed),
+            made_whole_since = LOW[1].load(Ordering::Relaxed),
+            small_kb_alive = LOW_BYTES.load(Ordering::Relaxed) >> 10,
+            "textures made small on a full card, and whole again with room (VICTORY_LOW_TEXTURE_KB)"
+        );
+    }
+}
+
+/// Diagnostics: what still makes textures late (`late_line`).
+#[cfg(feature = "diagnostics")]
+mod late {
+    use super::*;
+
+    /// Slots refused on a full card: no placed view, no small copy to be had
+    /// (by [`crate::resource::why_not_low`]: 1 to 4).
+    pub(super) static REFUSED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+    /// Passes that stopped early: at the held cap, at the frame's bytes or
+    /// time, short of PC memory, a staging buffer put off.
+    pub(super) static STOPPED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+    /// Slots uploaded after a refusal: count, milliseconds from the first
+    /// refusal, and those over a second.
+    static AFTER: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+    static SINCE: std::sync::Mutex<Option<std::collections::HashMap<u32, u64>>> = std::sync::Mutex::new(None);
+    /// Those without a placed view, by kind, and the distinct slots refused.
+    static KINDS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+
+    pub(super) fn kind(heap: &crate::descriptor::Heap, index: u32) {
+        let n = match heap.handle(index).and_then(crate::descriptor::view) {
+            None => 0,
+            Some(View::Placed(true, ..)) => 1,
+            Some(View::Placed(false, resource, _)) if resource[0] == 1 => 2,
+            Some(View::Placed(..)) => 3,
+            Some(View::Shader(object, _)) if crate::resource::title_fills(object as This) => 4,
+            Some(_) => 5,
+        };
+        KINDS[n].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn refused(index: u32, why: usize) {
+        REFUSED[why.min(4)].fetch_add(1, Ordering::Relaxed);
+        let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+        let since = since.get_or_insert_with(Default::default);
+        if since.len() < 1 << 16 {
+            since.entry(index).or_insert_with(crate::host::now_ms);
+        }
+    }
+
+    pub(super) fn uploaded(index: u32) {
+        let was = SINCE.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|s| s.remove(&index));
+        if let Some(was) = was {
+            let ms = crate::host::now_ms().saturating_sub(was);
+            AFTER[0].fetch_add(1, Ordering::Relaxed);
+            AFTER[1].fetch_add(ms, Ordering::Relaxed);
+            AFTER[2].fetch_add(u64::from(ms >= 1000), Ordering::Relaxed);
+        }
+    }
+
+    /// The line, at most every ten seconds.
+    pub(super) fn line() {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let now = crate::host::now_ms();
+        let next = NEXT.load(Ordering::Relaxed);
+        if now < next || NEXT.compare_exchange(next, now + 10_000, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+            return;
+        }
+        let of = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        tracing::info!(
+            "late textures, since the start: refused on a full card {} without a placed view, {} with the small copies' memory \
+             full, {} with no smaller level, {} aliased or otherwise, {} with a larger copy there; {} uploaded after a refusal, \
+             {} ms after it on average, {} a second or more after; passes stopped at the held cap {}, at the frame's bytes or \
+             time {}, short of PC memory {}, at a staging buffer put off {}; refused slots: {} distinct, by kind: no view {},              written {}, buffer {}, placed texture {}, filled texture object {}, other {}; in the PC's memory: {} made, \
+             {} taken back to the card, {} MB alive",
+            of(&REFUSED[0]),
+            of(&REFUSED[1]),
+            of(&REFUSED[2]),
+            of(&REFUSED[3]),
+            of(&REFUSED[4]),
+            of(&AFTER[0]),
+            of(&AFTER[1]) / of(&AFTER[0]).max(1),
+            of(&AFTER[2]),
+            of(&STOPPED[0]),
+            of(&STOPPED[1]),
+            of(&STOPPED[2]),
+            of(&STOPPED[3]),
+            SINCE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, std::collections::HashMap::len),
+            of(&KINDS[0]),
+            of(&KINDS[1]),
+            of(&KINDS[2]),
+            of(&KINDS[3]),
+            of(&KINDS[4]),
+            of(&KINDS[5]),
+            of(&crate::resource::PC[0]),
+            of(&crate::resource::PC[1]),
+            of(&crate::resource::PC_BYTES) >> 20,
+        );
+    }
+}
+
 /// Slots a pass holds back for room before it stops (`VICTORY_TEXTURE_HELD_CAP`,
 /// default 128; 1024 before). Each such look costs the thread that records
 /// the frame some 15-20 us and makes nothing: in a cutscene with the card at
@@ -1855,6 +2101,18 @@ impl State {
     /// could not be given a view.
     pub(crate) fn bind(&mut self, list: &HostList, p: &HostPipeline, compute: bool) -> bool {
         let l = &list.list;
+        // The depth target a draw only tests, for the views of it that the
+        // draw's shaders read (`readable`). Set before the textures picked by
+        // index are brought up to date: that pass reads a view of this target
+        // through `readable` too, and the state left for it has to keep the
+        // shader read (`State::prepare_for`). After ProjectLeonida/mandy pull
+        // request 2866 (aznohonza).
+        let tested = if !compute && self.depth_state == DEPTH_READ {
+            self.depth
+        } else {
+            0
+        };
+        TESTED_DEPTH.set((tested, false));
         // Textures picked by index, before anything asks for them.
         self.early_textures(list, p, compute);
         if crate::host::walls_trace() {
@@ -1914,14 +2172,6 @@ impl State {
             self.host_heaps_set = true;
             self.host_roots = [0; 2];
         }
-        // The depth target a draw only tests, for the views of it that the
-        // draw's shaders read (`readable`).
-        let tested = if !compute && self.depth_state == DEPTH_READ {
-            self.depth
-        } else {
-            0
-        };
-        TESTED_DEPTH.set((tested, false));
         let root = p.root.as_raw() as usize;
         if self.host_roots[usize::from(compute)] != root {
             // SAFETY: an open list and a live root signature.
@@ -2617,6 +2867,9 @@ impl State {
         let (done, finished) = std::sync::mpsc::channel::<()>();
         let mut awaited = 0usize;
         let mut show = Vec::new();
+        // Textures that were small copies (`crate::resource::drop_small`),
+        // by where they start: their slots are made again before the draw.
+        let mut whole_again = Vec::new();
         let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
         // Waits for the uploads asked for so far; false: out of time.
         let wait = |awaited: &mut usize| {
@@ -2655,6 +2908,12 @@ impl State {
                 &View::Shader(resource, _) => resource as This,
                 _ => continue,
             };
+            // A bake keeps what it draws: not from a texture made small.
+            if let View::Placed(false, _, desc) = &view
+                && crate::resource::drop_small(resource)
+            {
+                whole_again.push(u64::from(desc[10]) | u64::from(desc[11]) << 32);
+            }
             let Some(texture) = crate::resource::host_resource(resource) else {
                 continue;
             };
@@ -2693,6 +2952,12 @@ impl State {
         }
         if !wait(&mut awaited) {
             n[4] += 1;
+        }
+        if !whole_again.is_empty() {
+            for start in whole_again {
+                crate::descriptor::host::levels_changed(start);
+            }
+            host.texture_views_remade();
         }
         for (index, handle) in show {
             let _ = host.mirror(index, handle, true);
@@ -2988,7 +3253,10 @@ impl State {
         // now (`full_card_pass`).
         if room && !only {
             host.texture_slots_room(frame);
+            raise_low(heap, host, frame);
         }
+        #[cfg(feature = "diagnostics")]
+        late::line();
         if !only {
             // Slots whose texture's memory the runtime mapped, unmapped or
             // wrote since the last pass are due again.
@@ -3124,6 +3392,8 @@ impl State {
                 once!("a decoration bake draw samples more than VICTORY_BAKE_SOURCES_MB megabytes of textures not on the card yet: the rest take their turn");
             }
             if !source && (SPENT.load(Ordering::Relaxed) >= bytes_at_most || began.elapsed() > span) {
+                #[cfg(feature = "diagnostics")]
+                late::STOPPED[1].fetch_add(1, Ordering::Relaxed);
                 served = false;
                 break;
             }
@@ -3262,7 +3532,18 @@ impl State {
             // (`resource::small_placed`).
             let mut small = false;
             let mut fits = false;
-            if !room && !source {
+            // Made small in place of the whole one, or served by a copy there
+            // is: neither waits for room.
+            let mut low = false;
+            let mut in_pc = false;
+            let mut there_already = false;
+            if !room
+                && !source
+                && takes_card_memory(
+                    heap.handle(index).and_then(crate::descriptor::view).as_ref(),
+                    crate::resource::title_fills,
+                )
+            {
                 let has_its_texture = reupload_when_full()
                     && heap.handle(index).is_some_and(|handle| host.texture_slot_made_from(index, handle));
                 if !has_its_texture {
@@ -3288,13 +3569,30 @@ impl State {
                     };
                 }
                 if !has_its_texture && !small && !fits {
+                    match instead_on_full_card(heap, host, index) {
+                        Some(Instead::Covered) => there_already = true,
+                        Some(Instead::Low) => low = true,
+                        Some(Instead::Pc) => in_pc = true,
+                        None => {}
+                    }
+                }
+                if !has_its_texture && !small && !fits && !low && !in_pc && !there_already {
                     refused += 1;
+                    #[cfg(feature = "diagnostics")]
+                    late::kind(heap, index);
+                    #[cfg(feature = "diagnostics")]
+                    late::refused(
+                        index,
+                        slot_texture(heap, index, false).map_or(0, |(texture, _)| crate::resource::why_not_low(texture)),
+                    );
                     if full_card_pass() {
                         // Held back for the frames of about four seconds
                         // (`most`), or until the card has room; the pass
                         // goes on, within a count that bounds one pass.
                         host.texture_slot_held(index, write, frame + most);
                         if refused > held_cap() {
+                            #[cfg(feature = "diagnostics")]
+                            late::STOPPED[0].fetch_add(1, Ordering::Relaxed);
                             break;
                         }
                     } else if refused > 256 {
@@ -3302,7 +3600,11 @@ impl State {
                     }
                     continue;
                 }
-                let n = if small || fits { 0 } else { HEAP_TEXTURES_REUPLOADED_FULL.fetch_add(1, Ordering::Relaxed) + 1 };
+                let n = if small || fits || low || in_pc || there_already {
+                    0
+                } else {
+                    HEAP_TEXTURES_REUPLOADED_FULL.fetch_add(1, Ordering::Relaxed) + 1
+                };
                 if n == 1 || (n > 0 && n.is_multiple_of(500)) {
                     tracing::info!(
                         so_far = n,
@@ -3314,13 +3616,15 @@ impl State {
             // (`VICTORY_RESIDENCY=1`: no new host texture or staging while
             // commit is short; after the unmapped slots above were let go.)
             if !crate::residency::admit_texture_pass(required || source) {
+                #[cfg(feature = "diagnostics")]
+                late::STOPPED[2].fetch_add(1, Ordering::Relaxed);
                 served = false;
                 break;
             }
             // One let in for fitting a block is made here, from blocks only,
             // before anything else would make it; if no block takes it after
             // all, the slot waits on.
-            let _only = fits.then(crate::resource::only_blocks);
+            let mut from_blocks = fits.then(crate::resource::only_blocks);
             if fits {
                 let view = heap.handle(index).and_then(crate::descriptor::view);
                 let shown = view.map(|v| crate::descriptor::host::placed_texture(&v).unwrap_or(v));
@@ -3328,14 +3632,24 @@ impl State {
                     Some(View::Shader(resource, _)) => crate::resource::host_resource(resource as This).is_some(),
                     _ => false,
                 };
-                if !made {
-                    host.texture_slot_held(index, write, frame + most);
-                    continue;
-                }
-                static MADE: AtomicU64 = AtomicU64::new(0);
-                let n = MADE.fetch_add(1, Ordering::Relaxed) + 1;
-                if n.is_power_of_two() {
-                    tracing::info!(so_far = n, "textures made in free parts of blocks on a full card (VICTORY_BLOCK_FILL)");
+                if made {
+                    static MADE: AtomicU64 = AtomicU64::new(0);
+                    let n = MADE.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n.is_power_of_two() {
+                        tracing::info!(so_far = n, "textures made in free parts of blocks on a full card (VICTORY_BLOCK_FILL)");
+                    }
+                } else {
+                    // No block took it whole: small, from anywhere.
+                    drop(from_blocks.take());
+                    match instead_on_full_card(heap, host, index) {
+                        Some(Instead::Covered) => {}
+                        Some(Instead::Low) => low = true,
+                        Some(Instead::Pc) => in_pc = true,
+                        None => {
+                            host.texture_slot_held(index, write, frame + most);
+                            continue;
+                        }
+                    }
                 }
             }
             // A slot that shows the texture by an earlier view of it (one
@@ -3370,8 +3684,16 @@ impl State {
                 }
             };
             let texture = crate::resource::host_resource(resource);
+            // (The small copy was not to be had either: the slot waits.)
+            if (low || in_pc) && texture.is_none() {
+                host.texture_slot_held(index, write, frame + most);
+                continue;
+            }
             if small && texture.is_some() {
                 crate::resource::small_made(resource);
+            }
+            if low && texture.is_some() {
+                crate::resource::low_made(resource);
             }
             let title_fills = texture.is_some_and(crate::texture::title_written);
             if !title_fills {
@@ -3447,9 +3769,13 @@ impl State {
             if ahead.is_none()
                 && (crate::residency::take_staging_deferred() || crate::residency::upload_refused())
             {
+                #[cfg(feature = "diagnostics")]
+                late::STOPPED[3].fetch_add(1, Ordering::Relaxed);
                 served = false;
                 break;
             }
+            #[cfg(feature = "diagnostics")]
+            late::uploaded(index);
             if let Some((since, waited, away)) = host.texture_slot_since(index) {
                 use crate::texlate::{Kind, note};
                 note(if waited { Kind::Waited } else { Kind::Ready }, since);
@@ -6044,5 +6370,29 @@ mod bake_tests {
         // No records at all: the constants' own.
         put(&mut constants, 0x7c, 2);
         assert_eq!(bake_named(&constants, 0, record), ((100..105).collect(), (0, 0)));
+    }
+}
+
+#[cfg(test)]
+mod full_card_tests {
+    use super::{This, View, takes_card_memory};
+
+    /// Only a slot that would take more of the card for a texture waits on a
+    /// full card: not a buffer's view, an empty slot or another object's.
+    #[test]
+    fn only_texture_slots_wait_for_room() {
+        let words = |dimension: u32| {
+            let mut w = [0u32; 14];
+            w[0] = dimension;
+            w
+        };
+        let filled = |object: This| object as usize == 8;
+        let placed = |writes, dimension| View::Placed(writes, words(dimension), [0; 16]);
+        assert!(takes_card_memory(Some(&placed(false, 3)), filled));
+        assert!(takes_card_memory(Some(&placed(true, 3)), filled));
+        assert!(!takes_card_memory(Some(&placed(false, 1)), filled));
+        assert!(takes_card_memory(Some(&View::Shader(8, None)), filled));
+        assert!(!takes_card_memory(Some(&View::Shader(16, None)), filled));
+        assert!(!takes_card_memory(None, filled));
     }
 }

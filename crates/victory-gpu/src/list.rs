@@ -710,6 +710,26 @@ pub(crate) struct Barrier {
     last: u64,
 }
 
+/// With the title's unordered access barrier on a depth texture that has a
+/// stencil plane, the same barrier on its depth plane's twin
+/// (`crate::resource::twin_plane_resource`), which shaders write through
+/// views of that plane as well; [`host_barrier`] names the colour twin alone.
+/// The tiled lighting writes its material classes there, so a later pass could
+/// read them unfinished and shade tiles with the wrong class: a dark patch
+/// with blocky edges on a wall. After ProjectLeonida/mandy 2cb6bdd4
+/// (NotRexed), there from KyleS98/VIctory-Neo d533ce6 and
+/// sub-north/Subsystem 664d7ec6 (GPL-3.0).
+#[cfg(windows)]
+fn plane_twin_barrier(b: &Barrier) -> Option<Barrier> {
+    use windows::core::Interface;
+    const UNORDERED_ACCESS: u32 = 2;
+    if b.kind != UNORDERED_ACCESS || b.first.is_null() {
+        return None;
+    }
+    let plane = crate::resource::twin_plane_resource(b.first)?;
+    Some(Barrier { first: plane.as_raw().cast_const().cast(), ..*b })
+}
+
 /// The barrier on host resources, or `None` if it names a resource the host
 /// GPU does not have (buffers so far).
 #[cfg(windows)]
@@ -789,7 +809,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
         let barriers = unsafe { std::slice::from_raw_parts(barriers, count as usize) };
         let mut host: Vec<Barrier> = barriers
             .iter()
-            .filter_map(|b| host_barrier(list, b))
+            .flat_map(|b| host_barrier(list, b).into_iter().chain(plane_twin_barrier(b)))
             .collect();
         // Buffers have host copies, not resources the barrier can name:
         // a barrier on one waits for every shader write before it.

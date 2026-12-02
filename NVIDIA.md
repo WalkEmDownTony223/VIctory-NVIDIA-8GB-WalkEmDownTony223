@@ -120,6 +120,15 @@ it out for the game's own fog, or try other values between 0 and 1. Builds befor
 faster here. A guard wore the wrong clothes in one prison run with it; two later prison runs looked
 right. Leave it out if you see that ([measurements](docs/nvidia-findings.md#memory-saver-and-speed-settings-2026-11-30)).
 
+Texture changes of 2026-12-01 (on by default; each has an off switch): a texture that needs a new card copy on a full
+card is first made small (`VICTORY_LOW_TEXTURE_KB=0` off) and whole once there is room; slots that need no card memory are no
+longer held and counted as refused (`VICTORY_FULL_CARD_ALL=1` restores); the texture pool takes the tightest hole
+(`VICTORY_POOL_TIGHT=0` off); full-size textures can live in PC memory when the card is full (`VICTORY_PC_TEXTURE_MB`, 1024 in
+`play-fast.ps1`, 0 off); NVIDIA exact float forms for max/min/med3 (`VICTORY_HOST_FLOAT=0` off; translator 22: run
+`victory shaders` and `victory warm --used` after updating). In four opening-cutscene A/B pairs the woman's face was
+drawn black in 3 of 4 old runs and 0 of 4 new ones; frame rate was unchanged (22-24 fps). Ideas from foxhound, mandy and
+trustno1; see CREDITS.md.
+
 `VICTORY_D3D12_BACKGROUND=0` (the driver does no shader work in the background; added 2026-12-01): on the
 test PC (RTX 4060 Ti 8 GB, driver 621.40) release runs of the opening cutscenes lost the graphics card
 ("device removed") about 270 s in, in roughly 9 of 11 runs; with this setting 6 of 6 runs lasted the

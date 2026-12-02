@@ -1181,6 +1181,11 @@ pub(crate) struct HostTexture {
     pub(crate) base: u32,
     /// Let in on a full card for being small ([`small_textures`]).
     small: std::sync::atomic::AtomicBool,
+    /// Made small on a full card in place of a larger one ([`low_textures`]).
+    low: std::sync::atomic::AtomicBool,
+    /// Its bytes in the PC's memory, if it was made there ([`pc_textures`]);
+    /// its `bytes` are then 0: it takes none of the card.
+    pc_bytes: u64,
     /// Tells host copies apart that one texture had one after the other.
     pub(crate) serial: u64,
     /// Made in place of one with fewer levels: the slots that show that one
@@ -1254,6 +1259,12 @@ struct Hosted {
     /// made after that came back: not taken so again for [`PROTECT_MS`].
     slot_evicted: std::sync::atomic::AtomicU64,
     slot_returned: std::sync::atomic::AtomicU64,
+    /// The host copy is to be made small ([`make_low`]), until [`raise`] or
+    /// until the copy is let go.
+    low: std::sync::atomic::AtomicBool,
+    /// The host copy is to be made in the PC's memory ([`make_pc`]), until
+    /// [`back_to_card`] or until the copy is let go.
+    pc: std::sync::atomic::AtomicBool,
 }
 
 /// Whether a texture the title places in memory is read, kept and uploaded
@@ -1398,7 +1409,12 @@ fn over_cap(desc: &ResourceDesc) -> u32 {
     if set == Some(0) {
         return 0;
     }
-    let max = set.unwrap_or_else(|| u64::from(side_now()));
+    skip_over(desc, set.unwrap_or_else(|| u64::from(side_now())))
+}
+
+/// How many of the largest levels to skip so that no side passes `max`.
+#[cfg(windows)]
+fn skip_over(desc: &ResourceDesc, max: u64) -> u32 {
     let mut skip = 0u32;
     while (desc.width >> skip) > max || (u64::from(desc.height) >> skip) > max {
         if skip + 1 >= u32::from(desc.mip_levels) {
@@ -1414,8 +1430,13 @@ fn over_cap(desc: &ResourceDesc) -> u32 {
 /// block-compressed formats in whole blocks).
 #[cfg(windows)]
 fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
+    based(desc, first.max(over_cap(desc)))
+}
+
+/// [`base_level`] with no cap but `first` itself.
+#[cfg(windows)]
+fn based(desc: &ResourceDesc, first: u32) -> u32 {
     const TEXTURE_2D: u32 = 3;
-    let first = first.max(over_cap(desc));
     if first == 0
         || !fills(desc)
         || desc.dimension != TEXTURE_2D
@@ -1439,6 +1460,355 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
         base -= 1;
     }
     base
+}
+
+/// While the card has no room, a texture picked by index that needs a new
+/// host copy is made small rather than not at all: a copy of at most
+/// `VICTORY_LOW_TEXTURE_KB` (64; 0: off) that begins at one of its smaller
+/// levels, while such copies alive take less than `VICTORY_LOW_TEXTURE_MB`
+/// (256, at most 1024). The surface is blurred where it was black or missing,
+/// and with room again the copy is made whole ([`raise`]). Without it, at a
+/// change of scene the new characters and rooms waited for the old ones'
+/// textures to be let go: black faces and surfaces for seconds (the opening
+/// cutscenes, 2026-12-01). `(largest bytes, reserve bytes)` when on.
+#[cfg(windows)]
+fn low_textures() -> Option<(u64, u64)> {
+    static ON: std::sync::OnceLock<Option<(u64, u64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let n = |name: &str, default: u64| {
+            std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(default)
+        };
+        let kb = n("VICTORY_LOW_TEXTURE_KB", 64).min(1024);
+        let reserve = n("VICTORY_LOW_TEXTURE_MB", 256).min(1024);
+        (kb > 0 && reserve > 0).then_some((kb << 10, reserve << 20))
+    })
+}
+
+/// Whether full cards get small copies at all ([`low_textures`]).
+#[cfg(windows)]
+pub(crate) fn low_on() -> bool {
+    low_textures().is_some()
+}
+
+/// Whether a texture with the description `desc` is one a small copy may
+/// stand for: a block-compressed one (BC1 to BC7) of at least 256 texels a
+/// side, which is how materials come. Smaller and uncompressed ones can be
+/// tables a shader looks values up in, which a smaller level would mix.
+#[cfg(windows)]
+fn may_be_small(desc: &ResourceDesc) -> bool {
+    matches!(desc.format, 70..=84 | 94..=99) && desc.width >= 256 && desc.height >= 256
+}
+
+/// Since the start: textures given a small copy on a full card, and such ones
+/// made whole again.
+#[cfg(windows)]
+pub(crate) static LOW: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Bytes of the small copies ([`low_textures`]) alive.
+#[cfg(windows)]
+pub(crate) static LOW_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The level at which a copy of at most `largest` bytes of a texture with the
+/// description `desc` begins: the largest such copy. `None`: it has none
+/// smaller than the whole.
+#[cfg(windows)]
+fn low_base(desc: &ResourceDesc, largest: u64) -> Option<u32> {
+    (1..u32::from(desc.mip_levels))
+        .map(|first| base_level(desc, first))
+        .filter(|&base| base > 0)
+        .find(|&base| footprint(&desc.from_level(base)).is_some_and(|f| f.size <= largest))
+}
+
+/// [`base_level`] of title texture `r`'s next copy for views that start at
+/// `first`: no larger than small, if it is to be made so.
+#[cfg(windows)]
+fn base_of(r: &Resource, first: u32) -> u32 {
+    // In the PC's memory: not made smaller for the card's sake.
+    if r.host.pc.load(std::sync::atomic::Ordering::Relaxed) {
+        return based(&r.desc, first.max(skip_over(&r.desc, PC_SIDE)));
+    }
+    let base = base_level(&r.desc, first);
+    if !r.host.low.load(std::sync::atomic::Ordering::Relaxed) {
+        return base;
+    }
+    low_textures()
+        .and_then(|(largest, _)| low_base(&r.desc, largest))
+        .map_or(base, |low| base.max(low))
+}
+
+/// Whether title texture `this` has a host copy that a view from level
+/// `first` can be made of as it is: showing it takes none of the card.
+#[cfg(windows)]
+pub(crate) fn covered(this: This, first: u32) -> bool {
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return false;
+    }
+    let r = resource(this);
+    let made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    made.as_ref().is_some_and(|(host, _)| host.base == 0 || host.base <= base_of(r, first))
+}
+
+/// Whether title texture `this`'s copy is, or is to be, a small one.
+#[cfg(windows)]
+pub(crate) fn is_low(this: This) -> bool {
+    !this.is_null()
+        && resource(this).desc.dimension != BUFFER
+        && resource(this).host.low.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Has the next host copy of title texture `this` made small
+/// ([`low_textures`]), for a card without room. True: it will be.
+#[cfg(windows)]
+pub(crate) fn make_low(this: This) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || !held_only() {
+        return false;
+    }
+    let Some((largest, reserve)) = low_textures() else {
+        return false;
+    };
+    let r = resource(this);
+    if r.desc.dimension == BUFFER
+        || !fills(&r.desc)
+        || !r.host.placed.load(Relaxed)
+        || r.host.refused.load(Relaxed)
+        || LOW_BYTES.load(Relaxed) >= reserve
+        || !may_be_small(&r.desc)
+        || low_base(&r.desc, largest).is_none()
+        || alias_of(this).is_some()
+    {
+        return false;
+    }
+    let made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    if made.is_some() {
+        return false;
+    }
+    r.host.low.store(true, Relaxed);
+    // The whole one was out of room: the small one is asked for at once.
+    r.host.no_room.store(0, Relaxed);
+    true
+}
+
+/// Diagnostics: why [`make_low`] would not have title texture `this` made
+/// small: 1 the small copies' memory is full, 2 it has no smaller level, 3
+/// aliased or otherwise not one for it, 4 it has a copy already.
+#[cfg(all(windows, feature = "diagnostics"))]
+pub(crate) fn why_not_low(this: This) -> usize {
+    use std::sync::atomic::Ordering::Relaxed;
+    let Some((largest, reserve)) = low_textures() else {
+        return 3;
+    };
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return 3;
+    }
+    let r = resource(this);
+    if r.host.made.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        4
+    } else if low_base(&r.desc, largest).is_none() {
+        2
+    } else if LOW_BYTES.load(Relaxed) >= reserve {
+        1
+    } else {
+        3
+    }
+}
+
+/// The largest side of a copy made in the PC's memory: what the card's copies
+/// have when it has room.
+#[cfg(windows)]
+const PC_SIDE: u64 = 1024;
+
+/// While the card has no room, a large texture picked by index can be made
+/// whole in the PC's memory, which the card reads over the bus, rather than
+/// small: at most `VICTORY_PC_TEXTURE_MB` of such copies alive (0, the
+/// default: none; at most 4096). Sharp at once, and slower to sample. The
+/// bytes when on. (After readmet3xt-lab/foxhound's textures in the PC's
+/// memory.)
+#[cfg(windows)]
+fn pc_textures() -> Option<u64> {
+    static ON: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let mb = std::env::var("VICTORY_PC_TEXTURE_MB").ok().and_then(|v| v.trim().parse::<u64>().ok())?;
+        (mb > 0).then(|| {
+            tracing::info!(mb = mb.min(4096), "textures can be made in the PC's memory on a full card (VICTORY_PC_TEXTURE_MB)");
+            mb.min(4096) << 20
+        })
+    })
+}
+
+/// Since the start: copies made in the PC's memory, and ones let go to be
+/// made on the card again.
+#[cfg(windows)]
+pub(crate) static PC: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Bytes of the copies in the PC's memory alive.
+#[cfg(windows)]
+pub(crate) static PC_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(windows)]
+thread_local! {
+    /// While set, textures this thread makes for ones the title fills go into
+    /// the PC's memory.
+    static IN_PC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The last host texture this thread made went there.
+    static MADE_IN_PC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Has the next host copy of title texture `this` made in the PC's memory
+/// ([`pc_textures`]), for a card without room: a large one a small copy could
+/// stand for, while such copies fit their limit, the PC's shared memory is
+/// under three quarters of its budget, and commit is not short. True: it will
+/// be.
+#[cfg(windows)]
+pub(crate) fn make_pc(this: This) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    const SMALLEST: u64 = 96 << 10;
+    if this.is_null() || !held_only() {
+        return false;
+    }
+    let Some(most) = pc_textures() else {
+        return false;
+    };
+    let r = resource(this);
+    if r.desc.dimension == BUFFER
+        || !fills(&r.desc)
+        || !r.host.placed.load(Relaxed)
+        || r.host.refused.load(Relaxed)
+        || !may_be_small(&r.desc)
+        || alias_of(this).is_some()
+    {
+        return false;
+    }
+    let base = based(&r.desc, skip_over(&r.desc, PC_SIDE));
+    let bytes = footprint(&r.desc.from_level(base)).map_or(0, |f| f.size);
+    if bytes < SMALLEST || PC_BYTES.load(Relaxed).saturating_add(bytes) > most {
+        return false;
+    }
+    let shared_room = crate::host::host()
+        .and_then(|h| h.video_memory())
+        .is_some_and(|[_, _, budget, used]| budget > 0 && used < budget / 4 * 3);
+    if !shared_room || crate::residency::critical_commit() {
+        return false;
+    }
+    let made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    if made.is_some() {
+        return false;
+    }
+    r.host.pc.store(true, Relaxed);
+    r.host.low.store(false, Relaxed);
+    r.host.no_room.store(0, Relaxed);
+    true
+}
+
+/// Whether title texture `this`'s copy is, or is to be, one in the PC's
+/// memory.
+#[cfg(windows)]
+pub(crate) fn is_pc(this: This) -> bool {
+    !this.is_null()
+        && resource(this).desc.dimension != BUFFER
+        && resource(this).host.pc.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the card has room to take copies back from the PC's memory: five
+/// points under the share at which textures are refused.
+#[cfg(windows)]
+pub(crate) fn card_to_spare() -> bool {
+    crate::host::host().and_then(|h| h.video_memory()).is_some_and(|[budget, used, ..]| {
+        let kept = crate::shadow::card_room_kept() + targets_room_kept();
+        budget > 0
+            && used < budget / 100 * 92
+            && (used.saturating_sub(crate::pool::texture_room()) + kept).saturating_mul(100) / budget + 5 < room_percent()
+    })
+}
+
+/// With room again, a copy in the PC's memory is replaced by one on the card,
+/// for views from level `first`: the old one is shown until the new one is
+/// filled. True: `this` had such a one.
+#[cfg(windows)]
+pub(crate) fn back_to_card(this: This, first: u32) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return false;
+    }
+    let r = resource(this);
+    let mut made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    if !r.host.pc.swap(false, Relaxed) {
+        return false;
+    }
+    if made.as_ref().is_none_or(|(host, _)| host.pc_bytes == 0) {
+        return false;
+    }
+    // Under the lock, as in `let_go_idle`.
+    crate::texture::unstage(this);
+    r.host.wanted.store(first, Relaxed);
+    r.host.grown.store(true, Relaxed);
+    if let Some(old) = made.take() {
+        REPLACED.lock().unwrap_or_else(|e| e.into_inner()).push((crate::host::moment(), old));
+    }
+    PC[1].fetch_add(1, Relaxed);
+    true
+}
+
+/// The small copy of `this` was just made: it counts against the reserve for
+/// as long as it lives.
+#[cfg(windows)]
+pub(crate) fn low_made(this: This) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return;
+    }
+    let made = resource(this).host.made.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((host, _)) = made.as_ref()
+        && host.base > 0
+        && !host.low.swap(true, Relaxed)
+    {
+        LOW_BYTES.fetch_add(host.bytes, Relaxed);
+        LOW[0].fetch_add(1, Relaxed);
+    }
+}
+
+/// With room again, a texture made small is made whole, for views from level
+/// `first`: the small copy is shown until the whole one is filled
+/// ([`want_level`]). True: `this` was such a one.
+#[cfg(windows)]
+pub(crate) fn raise(this: This, first: u32) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return false;
+    }
+    if !resource(this).host.low.swap(false, Relaxed) {
+        return false;
+    }
+    LOW[1].fetch_add(1, Relaxed);
+    want_level(this, first);
+    true
+}
+
+/// For a draw that composes a texture from others and keeps the result (a
+/// bake): a copy of `this` made small is let go at once, so that the next use
+/// makes it whole. Its slots go on showing the small one until they are made
+/// again, which is the caller's to ask for. True: `this` was such a one.
+#[cfg(windows)]
+pub(crate) fn drop_small(this: This) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || resource(this).desc.dimension == BUFFER {
+        return false;
+    }
+    let r = resource(this);
+    let mut made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    if !r.host.low.swap(false, Relaxed) {
+        return false;
+    }
+    // Under the lock, as in `let_go_idle`.
+    crate::texture::unstage(this);
+    r.host.wanted.store(0, Relaxed);
+    if let Some(old) = made.take() {
+        REPLACED.lock().unwrap_or_else(|e| e.into_inner()).push((crate::host::moment(), old));
+    }
+    LOW[1].fetch_add(1, Relaxed);
+    true
 }
 
 /// The bytes of title memory a placed texture with the resource description
@@ -1526,7 +1896,7 @@ pub(crate) fn want_level(this: This, first: u32) {
         r.host.wanted.fetch_min(first, Relaxed);
         return;
     };
-    if host.base == 0 || host.base <= base_level(&r.desc, first) {
+    if host.base == 0 || host.base <= base_of(r, first) {
         return;
     }
     r.host.wanted.store(first, Relaxed);
@@ -1871,9 +2241,11 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             let wanted = r.host.wanted.load(Relaxed);
             let viewed = crate::descriptor::host::first_viewed(r.data() as u64).unwrap_or(u32::MAX);
             let first = wanted.min(viewed);
-            base = base_level(&r.desc, if first == u32::MAX { 0 } else { first });
+            base = base_of(r, if first == u32::MAX { 0 } else { first });
             // The store has its larger levels: made whole at once.
             if over_cap(&r.desc) == 0
+                && !r.host.low.load(Relaxed)
+                && !r.host.pc.load(Relaxed)
                 && base > 0
                 && tiled.is_none()
                 && let Some(found) = stored_levels(r, first)
@@ -1882,10 +2254,21 @@ fn hosted(this: This, make: bool) -> Option<Made> {
                 prefill = Some(found);
             }
         }
+        let for_pc = r.host.pc.load(Relaxed);
+        MADE_IN_PC.set(false);
         let texture = match texture {
             Some(texture) => Some(texture),
-            None => host_texture(&r.desc.from_level(base), r.host.state, clear),
+            None => {
+                IN_PC.set(for_pc);
+                let made = host_texture(&r.desc.from_level(base), r.host.state, clear);
+                IN_PC.set(false);
+                made
+            }
         };
+        let in_pc = MADE_IN_PC.replace(false);
+        if for_pc && !in_pc {
+            r.host.pc.store(false, Relaxed);
+        }
         let Some(texture) = texture else {
             // A texture first asked for while the card was full kept that
             // answer for the run and read black to the end (upstream VIctory
@@ -1934,7 +2317,15 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             HELD[1].fetch_add(host.bytes, Relaxed);
             HELD[3].fetch_add(footprint(&r.desc).map_or(0, |f| f.size), Relaxed);
         }
-        host.filled = fills(&r.desc);
+        if in_pc {
+            // None of it is the card's.
+            HOST_TEXTURES[1].fetch_sub(host.bytes, Relaxed);
+            host.pc_bytes = host.bytes;
+            host.bytes = 0;
+            PC_BYTES.fetch_add(host.pc_bytes, Relaxed);
+            PC[0].fetch_add(1, Relaxed);
+        }
+        host.filled = fills(&r.desc) && !in_pc;
         if host.filled {
             KINDS[0].fetch_add(1, Relaxed);
             KINDS[1].fetch_add(host.bytes, Relaxed);
@@ -2533,6 +2924,8 @@ pub(crate) fn let_go_idle() {
                 // to let go: a look cost 3 ms after a minute and 14 ms after
                 // 30 (issue #12). The next use stamps it under this lock.
                 r.host.used.store(0, Relaxed);
+                r.host.low.store(false, Relaxed);
+                r.host.pc.store(false, Relaxed);
                 made.take()
             } else {
                 None
@@ -2778,6 +3171,8 @@ fn slot_evict(video: Option<[u64; 4]>, idle_ms: u64, frames: u64) {
                 r.host.wanted.store(u32::MAX, Relaxed);
                 r.host.used.store(0, Relaxed);
                 r.host.slot_evicted.store(crate::host::moment().max(1), Relaxed);
+                r.host.low.store(false, Relaxed);
+                r.host.pc.store(false, Relaxed);
                 made.take()
             } else {
                 None
@@ -3027,6 +3422,8 @@ impl HostTexture {
             tiled: None,
             base: 0,
             small: Default::default(),
+            low: Default::default(),
+            pc_bytes: 0,
             serial: SERIAL.fetch_add(1, Relaxed) + 1,
             grown: Default::default(),
             holds: Default::default(),
@@ -3056,6 +3453,8 @@ impl HostTexture {
             tiled: Some(tiled),
             base: 0,
             small: Default::default(),
+            low: Default::default(),
+            pc_bytes: 0,
             serial: SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
             grown: Default::default(),
             holds: Default::default(),
@@ -3074,6 +3473,12 @@ impl Drop for HostTexture {
         use std::sync::atomic::Ordering::Relaxed;
         if self.small.load(Relaxed) {
             SMALL_TEXTURES.fetch_sub(self.bytes, Relaxed);
+        }
+        if self.low.load(Relaxed) {
+            LOW_BYTES.fetch_sub(self.bytes, Relaxed);
+        }
+        if self.pc_bytes > 0 {
+            PC_BYTES.fetch_sub(self.pc_bytes, Relaxed);
         }
         HOST_TEXTURES[0].fetch_sub(1, Relaxed);
         HOST_TEXTURES[1].fetch_sub(self.bytes, Relaxed);
@@ -3489,7 +3894,21 @@ fn host_texture_as(
     // anything reads it: cut from a block (what the piece held before shows
     // in no texel). Not a reserved one (`crate::tiles`): it has no memory
     // of its own to cut, and a piece of a block cannot be given tiles.
+    // In the PC's memory ([`pc_textures`]): one the title fills that only
+    // shaders read, in an allocation of its own.
+    let pc = IN_PC.get() && !reserved && fills(desc) && clear_value.is_none() && d.flags == 0 && d.sample_count <= 1;
+    let heap = if pc {
+        D3D12_HEAP_PROPERTIES {
+            Type: D3D12_HEAP_TYPE_CUSTOM,
+            CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE,
+            MemoryPoolPreference: D3D12_MEMORY_POOL_L0,
+            ..Default::default()
+        }
+    } else {
+        heap
+    };
     if !reserved
+        && !pc
         && fills(desc)
         && d.sample_count <= 1
         && clear_value.is_none()
@@ -3509,7 +3928,7 @@ fn host_texture_as(
         return Some(t);
     }
     // No block had a place for it, and it may have none of its own.
-    if blocks_only() {
+    if blocks_only() && !pc {
         OUT_OF_ROOM.set(true);
         return None;
     }
@@ -3561,8 +3980,12 @@ fn host_texture_as(
         texture = None;
     }
     if let Some(t) = &texture {
+        if pc {
+            MADE_IN_PC.set(true);
+        }
         crate::host::name(t, || {
-            format!("texture {}x{} f{} flags {:#x}", d.width, d.height, d.format, d.flags)
+            let place = if pc { " (PC memory)" } else { "" };
+            format!("texture {}x{} f{} flags {:#x}{place}", d.width, d.height, d.format, d.flags)
         });
     }
     texture
@@ -3712,6 +4135,8 @@ fn hand_out_resource(
             grown: std::sync::atomic::AtomicBool::new(false),
             slot_evicted: std::sync::atomic::AtomicU64::new(0),
             slot_returned: std::sync::atomic::AtomicU64::new(0),
+            low: std::sync::atomic::AtomicBool::new(false),
+            pc: std::sync::atomic::AtomicBool::new(false),
         },
     });
     // The host copy waits for the texture's first use ([`Hosted`]).
@@ -5891,6 +6316,95 @@ float4 lit() : SV_Target { return 1.0; }
         let d = unsafe { more.texture.GetDesc() };
         assert_eq!((more.base, d.Width, d.MipLevels), (0, 256, 9));
         assert!(more.serial != copy.serial && more.grown.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    /// A texture can be made in the PC's memory, which the card reads: the
+    /// runtime takes the heap for a texture the title fills.
+    #[cfg(windows)]
+    #[test]
+    fn a_texture_can_be_made_in_the_pcs_memory() {
+        use windows::Win32::Graphics::Direct3D12::*;
+        if crate::host::host().is_none() {
+            return;
+        }
+        // 1024x1024 BC7, eleven levels, 4 KiB blocks.
+        let words = [3u32, 0, 0, 0, 1024, 0, 1024, 0xb_0001, 98, 1, 0, 0x105, 0, 0];
+        // SAFETY: 56 bytes in the description's layout.
+        let desc = unsafe { words.as_ptr().cast::<ResourceDesc>().read_unaligned() };
+        MADE_IN_PC.set(false);
+        IN_PC.set(true);
+        let texture = host_texture(&desc, 0, std::ptr::null());
+        IN_PC.set(false);
+        assert!(MADE_IN_PC.replace(false));
+        let mut heap = D3D12_HEAP_PROPERTIES::default();
+        // SAFETY: a plain query into a struct of ours.
+        unsafe { texture.unwrap().GetHeapProperties(Some(&raw mut heap), None) }.unwrap();
+        assert_eq!((heap.Type, heap.MemoryPoolPreference), (D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0));
+        // Without the word, on the card.
+        let card = host_texture(&desc, 0, std::ptr::null()).unwrap();
+        assert!(!MADE_IN_PC.get());
+        // SAFETY: as above.
+        unsafe { card.GetHeapProperties(Some(&raw mut heap), None) }.unwrap();
+        assert_eq!(heap.Type, D3D12_HEAP_TYPE_DEFAULT);
+    }
+
+    /// A texture made small for a full card begins at a smaller level, serves
+    /// every view as it is, and is replaced by the whole one when raised.
+    #[cfg(windows)]
+    #[test]
+    fn a_texture_made_small_on_a_full_card_is_made_whole_again() {
+        use std::sync::atomic::Ordering::Relaxed;
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+        if crate::host::host().is_none() || !held_only() {
+            return;
+        }
+        // 1024x1024 BC7, eleven levels, 4 KiB blocks.
+        let desc = [3u32, 0, 0, 0, 1024, 0, 1024, 0xb_0001, 98, 1, 0, 0x105, 0, 0];
+        let whole = placed_bytes(&desc).unwrap();
+        // SAFETY: memory of our own that stays.
+        let at = unsafe { VirtualAlloc(std::ptr::null(), whole as usize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+        let texture = texture_at(at as u64, &desc).unwrap();
+        assert!(!covered(texture, 0) && !is_low(texture));
+        assert!(make_low(texture) && is_low(texture));
+        want_level(texture, 0);
+        let small = host_copy(texture).unwrap();
+        // SAFETY: a live texture.
+        let d = unsafe { small.texture.GetDesc() };
+        assert!(small.base > 0 && d.Width <= 256, "base {} width {}", small.base, d.Width);
+        low_made(texture);
+        assert!(LOW_BYTES.load(Relaxed) >= small.bytes);
+        // Another view of it takes nothing more and keeps the small copy.
+        assert!(covered(texture, 0) && !make_low(texture));
+        want_level(texture, 0);
+        assert_eq!(host_copy(texture).unwrap().serial, small.serial);
+        assert!(raise(texture, 0));
+        let more = host_copy(texture).unwrap();
+        // SAFETY: as above.
+        let d = unsafe { more.texture.GetDesc() };
+        assert_eq!((more.base, d.Width, d.MipLevels), (0, 1024, 11));
+        assert!(more.grown.load(Relaxed) && !is_low(texture));
+        assert!(!raise(texture, 0) && !drop_small(texture));
+        // An uncompressed texture and a small one are never made small: they
+        // may be tables.
+        // SAFETY: 56 bytes in the description's layout.
+        let d = |words: [u32; 14]| unsafe { words.as_ptr().cast::<ResourceDesc>().read_unaligned() };
+        assert!(may_be_small(&d(desc)));
+        let mut plain = desc;
+        plain[8] = 28;
+        assert!(!may_be_small(&d(plain)));
+        let mut little = desc;
+        (little[4], little[6]) = (128, 128);
+        assert!(!may_be_small(&d(little)));
+        // A bake's: the small copy goes at once, and the next is whole.
+        let other = texture_at(at as u64 + 0x40, &desc);
+        if let Some(other) = other.filter(|&o| o != texture) {
+            assert!(make_low(other));
+            want_level(other, 0);
+            let small = host_copy(other).unwrap();
+            assert!(small.base > 0);
+            assert!(drop_small(other) && !is_low(other));
+            assert_eq!(host_copy(other).unwrap().base, 0);
+        }
     }
 }
 
